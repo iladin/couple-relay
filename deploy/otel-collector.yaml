@@ -1,0 +1,91 @@
+# OpenTelemetry Collector config for couple-relay (docs/OBSERVABILITY.md).
+#
+# The relay's libobs shim POSTs one OTLP/HTTP request per span to
+# 127.0.0.1:4318 (no network on the request path beyond loopback). The
+# collector batches, derives RED metrics from spans (spanmetrics), and fans
+# out to the backends below.
+#
+# Run (contrib distribution, needed only for the optional file receiver):
+#   otelcol-contrib --config deploy/otel-collector.yaml
+# Validate:
+#   otelcol validate --config deploy/otel-collector.yaml
+#
+# Secrets: none live in this file. Every credential comes from an environment
+# variable and the defaults are placeholders that do not resolve.
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 127.0.0.1:4317
+      http:
+        endpoint: 127.0.0.1:4318
+
+  # No-network mode: set OBS_OTLP_FILE=/var/lib/couple-relay/otel/spans.jsonl
+  # in the relay and uncomment this receiver (otelcol-contrib only), then
+  # add `otlpjsonfile` to the receivers of the traces pipeline below.
+  # otlpjsonfile:
+  #   include: [ /var/lib/couple-relay/otel/*.jsonl ]
+  #   start_at: beginning
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 128
+  batch:
+    timeout: 5s
+
+connectors:
+  # Rate / errors / duration (RED) metrics from the relay.request spans; the
+  # COBOL emits no separate metrics. Dimensions are all on the privacy
+  # allowlist (low cardinality: method, tool, caller name, status).
+  spanmetrics:
+    histogram:
+      explicit:
+        buckets: [2ms, 5ms, 10ms, 25ms, 50ms, 100ms, 250ms, 1s]
+    dimensions:
+      - name: mcp.method
+      - name: mcp.tool
+      - name: relay.caller
+      - name: http.response.status_code
+    metrics_flush_interval: 15s
+
+exporters:
+  debug:
+    verbosity: basic
+
+  # Self-hosted Grafana LGTM (grafana/otel-lgtm: Tempo + Prometheus + Loki +
+  # Grafana). Placeholder endpoint: map the container's 4318 to 14318 on the
+  # host, or set LGTM_OTLP_ENDPOINT (e.g. http://lgtm:4318 inside compose).
+  otlphttp/lgtm:
+    endpoint: ${env:LGTM_OTLP_ENDPOINT:-http://127.0.0.1:14318}
+    tls:
+      insecure: true
+
+  # OPTIONAL: Sentry's OTLP endpoint (traces). NOTE the limitation: Sentry's
+  # OTLP ingestion DROPS span events, so obs_event() breadcrumbs and the
+  # "exception" span events from obs_error() do not show up in Sentry traces.
+  # (Sentry errors still arrive via the Sentry Native SDK in the shim, linked
+  # to the trace by trace id.) Set SENTRY_OTLP_TRACES_ENDPOINT to the
+  # "OTLP Traces Endpoint" from Sentry project settings, and
+  # SENTRY_PUBLIC_KEY to the DSN public key. The placeholder below is not a
+  # real host; the exporter is only used if you add it to a pipeline.
+  otlphttp/sentry:
+    traces_endpoint: ${env:SENTRY_OTLP_TRACES_ENDPOINT:-https://sentry.invalid/api/0/integration/otlp/v1/traces}
+    headers:
+      x-sentry-auth: "sentry sentry_key=${env:SENTRY_PUBLIC_KEY:-unset}"
+
+service:
+  telemetry:
+    metrics:
+      level: none        # do not open a self-metrics port
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      # To also send traces to Sentry, append otlphttp/sentry here.
+      exporters: [debug, otlphttp/lgtm, spanmetrics]
+    metrics:
+      receivers: [spanmetrics]
+      processors: [memory_limiter, batch]
+      exporters: [debug, otlphttp/lgtm]
