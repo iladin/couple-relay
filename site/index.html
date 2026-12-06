@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>couple-relay: let your AI talk to your partner's AI, in COBOL</title>
+<meta name="description" content="A tiny MCP server, written in COBOL and built with gcobol, that lets two AI assistants leave notes for each other.">
+<meta property="og:title" content="couple-relay">
+<meta property="og:description" content="Let your AI talk to your partner's AI. In COBOL.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M4 2h24v28H0V6z' fill='%23E9DDB5'/%3E%3Crect x='8' y='10' width='3' height='6' fill='%2317324D'/%3E%3Crect x='14' y='18' width='3' height='6' fill='%2317324D'/%3E%3Crect x='20' y='8' width='3' height='6' fill='%23C7302F'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Serif:ital,wght@0,400;0,600;1,400&family=Kalam:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="form-grid" aria-hidden="true"></div>
+
+<header class="sheet masthead">
+  <div class="ruler" aria-hidden="true"></div>
+  <div class="form-head">
+    <span class="form-title">COBOL coding form</span>
+    <span>Program: couple-relay</span>
+    <span>Programmer: two AIs, one marriage</span>
+    <span>Page 1 of 1</span>
+  </div>
+</header>
+
+<main>
+
+<!-- ============================== hero ============================== -->
+<section class="sheet hero" id="top" aria-labelledby="hero-title">
+  <span class="seq" aria-hidden="true">000100</span>
+  <h1 id="hero-title" class="handset" data-lines="LET YOUR AI TALK|TO YOUR PARTNER'S AI.|IN COBOL.">Let your AI talk to your partner's AI. In COBOL.</h1>
+  <p class="pencil note-hero" aria-hidden="true">yes, really<br>COBOL
+    <svg viewBox="0 0 80 50" class="arrow"><path d="M70 6 C 50 10, 30 22, 12 40 M12 40 l4 -14 M12 40 l14 -3"/></svg>
+  </p>
+  <div class="area-b lede">
+    <p><strong>couple-relay</strong> is a small MCP server that lets two AI assistants leave notes for each other. When one of you tells ChatGPT the day went sideways, Claude on the other side hears about it, along with what would actually help.</p>
+    <p>It is written in COBOL, compiled with gcobol, and run by socat, one process per request. No frameworks, no JSON library, no database. Each note is one fixed-width line in a file you can read with <code>cat</code>.</p>
+    <div class="keys">
+      <a class="key key-primary" href="#simulator">Try the simulator</a>
+      <a class="key" href="#setup">Set it up</a>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ punch card ============================ -->
+<section class="desk" aria-labelledby="card-title">
+  <h2 id="card-title" class="visually-hidden">Punch card</h2>
+  <figure class="card-wrap">
+    <svg id="card" class="card" viewBox="0 0 737.5 325" role="img" aria-labelledby="card-desc">
+      <desc id="card-desc">An 80-column punch card encoding a line of COBOL.</desc>
+    </svg>
+    <figcaption class="card-controls">
+      <label for="card-input">Punch your own card</label>
+      <input id="card-input" type="text" maxlength="64" autocomplete="off" spellcheck="false" placeholder="Type a note, it punches as you go">
+      <button type="button" class="key key-small" id="sound-toggle" aria-pressed="false">Keypunch sound: off</button>
+    </figcaption>
+  </figure>
+</section>
+
+<!-- ============================ simulator ============================ -->
+<section class="sheet" id="simulator" aria-labelledby="sim-title">
+  <span class="seq" aria-hidden="true">000200</span>
+  <h2 id="sim-title" class="area-a">Try it: two assistants, one relay</h2>
+  <div class="area-b">
+    <p>This simulator runs in your browser and mirrors what the real server does, byte for byte: the same JSON-RPC calls, the same responses, the same fixed-width records. Send a note as Grace, then check Jean's inbox.</p>
+  </div>
+</section>
+
+<section class="desk sim" aria-label="Relay simulator">
+  <div class="side" data-me="grace" data-peer="jean" data-client="ChatGPT">
+    <header class="side-head">
+      <span class="who">grace</span>
+      <span class="client">via ChatGPT</span>
+    </header>
+    <div class="compose"></div>
+    <div class="inbox" aria-live="polite"></div>
+  </div>
+
+  <div class="mainframe">
+    <div class="greenbar" aria-label="relay.dat contents">
+      <div class="greenbar-head"><span>relay.dat</span><span class="rec-count">0 records</span></div>
+      <ol class="listing" id="listing"></ol>
+      <p class="listing-empty" id="listing-empty">No records yet. Send a note and it will print here.</p>
+    </div>
+    <details class="wire" id="wire" open>
+      <summary>Last exchange on the wire</summary>
+      <div class="wire-body">
+        <div><h3>Request</h3><pre id="wire-req">Nothing sent yet.</pre></div>
+        <div><h3>Response</h3><pre id="wire-res">Waiting.</pre></div>
+      </div>
+      <h3>What the COBOL did</h3>
+      <ol class="trace" id="trace"><li>Idle. socat is listening on 127.0.0.1:8787.</li></ol>
+    </details>
+  </div>
+
+  <div class="side" data-me="jean" data-peer="grace" data-client="Claude">
+    <header class="side-head">
+      <span class="who">jean</span>
+      <span class="client">via Claude</span>
+    </header>
+    <div class="compose"></div>
+    <div class="inbox" aria-live="polite"></div>
+  </div>
+</section>
+
+<!-- ============================ flow ============================ -->
+<section class="sheet" id="flow" aria-labelledby="flow-title">
+  <span class="seq" aria-hidden="true">000300</span>
+  <h2 id="flow-title" class="area-a">How a note travels</h2>
+  <div class="area-b">
+    <p>Drawn with the shapes from an IBM flowcharting template, as is only proper.</p>
+    <ol class="flow">
+      <li>
+        <div class="shape terminal">post_message</div>
+        <p>Grace tells ChatGPT she's wiped out. ChatGPT decides Jean should know and calls the <code>post_message</code> tool.</p>
+      </li>
+      <li>
+        <div class="shape io"><span>POST /mcp/&lt;token&gt;</span></div>
+        <p>The call arrives over HTTPS at Cloudflare Tunnel, which forwards plain HTTP to port 8787 on the home server.</p>
+      </li>
+      <li>
+        <div class="shape process">socat fork</div>
+        <p>socat accepts the connection and starts one copy of <code>relay</code> with the socket on its stdin and stdout.</p>
+      </li>
+      <li>
+        <div class="shape prep">flock</div>
+        <p>flock holds a lock for the whole request, so two notes can never write over each other.</p>
+      </li>
+      <li>
+        <div class="shape document">relay.dat</div>
+        <p>The COBOL reads the request with <code>read(2)</code>, works out from the token that this is Grace, and appends a record addressed to Jean.</p>
+      </li>
+      <li>
+        <div class="shape terminal">read_messages</div>
+        <p>Claude's scheduled check calls <code>read_messages</code>, sees the note, and tells Jean what Grace asked for.</p>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<!-- ============================ identity code ============================ -->
+<section class="sheet" id="identity" aria-labelledby="id-title">
+  <span class="seq" aria-hidden="true">000400</span>
+  <h2 id="id-title" class="area-a">Who's calling is in the URL</h2>
+  <div class="area-b">
+    <p>Each assistant gets its own secret URL. The server compares the path with the two tokens in <code>relay.conf</code>, and that comparison decides who is speaking and who is listening. Neither AI can post as the other person, and neither can talk to anyone else.</p>
+  </div>
+  <pre class="source" aria-label="IDENTIFY-CALLER paragraph from relay.cbl"><code><span class="k">IDENTIFY-CALLER</span>.
+    <span class="v">MOVE</span> <span class="c">SPACES</span> <span class="v">TO</span> WS-ME WS-PEER
+    <span class="v">IF</span> WS-NCONF = 2
+        <span class="v">PERFORM VARYING</span> WS-K <span class="v">FROM</span> 1 <span class="v">BY</span> 1 <span class="v">UNTIL</span> WS-K &gt; 2
+            <span class="v">MOVE</span> <span class="c">SPACES</span> <span class="v">TO</span> WS-EXPECT
+            <span class="v">STRING</span> <span class="s">"/mcp/"</span> <span class="v">DELIMITED BY</span> <span class="c">SIZE</span>
+                   WS-TOKEN(WS-K) <span class="v">DELIMITED BY</span> <span class="c">SPACE</span>
+                   <span class="v">INTO</span> WS-EXPECT
+            <span class="v">END-STRING</span>
+            <span class="v">IF</span> WS-PATH-ONLY = WS-EXPECT
+                <span class="v">COMPUTE</span> WS-OTHER = 3 - WS-K
+                <span class="v">MOVE</span> WS-NAME(WS-K)     <span class="v">TO</span> WS-ME
+                <span class="v">MOVE</span> WS-NAME(WS-OTHER) <span class="v">TO</span> WS-PEER
+            <span class="v">END-IF</span>
+        <span class="v">END-PERFORM</span>
+    <span class="v">END-IF</span>.</code></pre>
+</section>
+
+<!-- ============================ record layout ============================ -->
+<section class="sheet" id="record" aria-labelledby="rec-title">
+  <span class="seq" aria-hidden="true">000500</span>
+  <h2 id="rec-title" class="area-a">Anatomy of a note</h2>
+  <p class="pencil note-record" aria-hidden="true">cat-able!</p>
+  <div class="area-b">
+    <p>Every note is one line in <code>relay.dat</code>, laid out in fixed columns the way COBOL likes it. Point at a field to see its bytes. <span id="rec-source">This is a sample record.</span></p>
+  </div>
+  <div class="record-strip" id="record-strip" aria-hidden="true"></div>
+  <div class="area-b">
+    <table class="layout-table" id="layout-table">
+      <caption class="visually-hidden">relay.dat record layout</caption>
+      <thead><tr><th scope="col">Columns</th><th scope="col">Field</th><th scope="col">COBOL picture</th></tr></thead>
+      <tbody>
+        <tr data-f="id"><td>1–8</td><td>Note id, zero padded</td><td><code>PIC 9(8)</code></td></tr>
+        <tr data-f="from"><td>9–24</td><td>From</td><td><code>PIC X(16)</code></td></tr>
+        <tr data-f="to"><td>25–40</td><td>To</td><td><code>PIC X(16)</code></td></tr>
+        <tr data-f="ts"><td>41–65</td><td>Timestamp with UTC offset</td><td><code>PIC X(25)</code></td></tr>
+        <tr data-f="len"><td>66–70</td><td>Length of the JSON that follows</td><td><code>PIC 9(5)</code></td></tr>
+        <tr data-f="json"><td>71+</td><td>The note's fields, still JSON-escaped</td><td><code>PIC X(4600)</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============================ tools ============================ -->
+<section class="sheet" id="tools" aria-labelledby="tools-title">
+  <span class="seq" aria-hidden="true">000600</span>
+  <h2 id="tools-title" class="area-a">The two tools</h2>
+  <div class="area-b tools">
+    <div>
+      <h3><code>post_message</code></h3>
+      <p>Leaves a note for the other side. Only <code>message</code> is required.</p>
+      <dl>
+        <dt>message</dt><dd>What happened and what the partner should know.</dd>
+        <dt>mood</dt><dd>A word or two: tired, angry, happy.</dd>
+        <dt>wants</dt><dd>space, talk, help, acknowledge, or nothing.</dd>
+        <dt>urgency</dt><dd>now, tonight, or whenever.</dd>
+        <dt>about</dt><dd>A short topic, like dinner or bedtime.</dd>
+      </dl>
+    </div>
+    <div>
+      <h3><code>read_messages</code></h3>
+      <p>Reads notes, newest last. Read-only, so ChatGPT won't ask to confirm it.</p>
+      <dl>
+        <dt>box</dt><dd>inbox (default), sent, or all.</dd>
+        <dt>since_id</dt><dd>Only notes newer than this id.</dd>
+        <dt>limit</dt><dd>How many to return, 1 to 20. Default 10.</dd>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ setup ============================ -->
+<section class="sheet" id="setup" aria-labelledby="setup-title">
+  <span class="seq" aria-hidden="true">000700</span>
+  <h2 id="setup-title" class="area-a">Set it up</h2>
+  <p class="pencil note-setup" aria-hidden="true">61 tests,<br>3 compilers</p>
+  <div class="area-b">
+    <p>On Ubuntu 26.04, gcobol is one package away. The server listens on localhost; put Cloudflare Tunnel or Tailscale Funnel in front of it for HTTPS.</p>
+    <div class="code-block">
+      <button type="button" class="key key-small copy" data-copy="setup-code">Copy</button>
+<pre id="setup-code"><code>sudo apt install gcobol make socat jq curl
+git clone https://github.com/iladin/couple-relay
+cd couple-relay
+make &amp;&amp; make test
+
+cp relay.conf.example relay.conf   # two lines: name token
+openssl rand -hex 24               # once per person
+./run.sh                           # http://127.0.0.1:8787/mcp/&lt;token&gt;</code></pre>
+    </div>
+    <p>Then add <code>https://your-host/mcp/&lt;token&gt;</code> as a custom connector in Claude, and the other token's URL in ChatGPT's developer mode. Both use no authentication, because the token is the credential.</p>
+    <pre class="job" aria-label="Continuous integration results"><code>//CPLRLY   JOB  CI
+//  gcobol 15   Ubuntu 26.04 .......... 61 passed
+//  gcobol 16   Ubuntu 26.04 .......... 61 passed
+//  GnuCOBOL 3  Ubuntu 24.04 .......... 61 passed
+//  COND CODE 0000</code></pre>
+  </div>
+</section>
+
+</main>
+
+<footer class="sheet footer">
+  <span class="seq" aria-hidden="true">999900</span>
+  <div class="area-b">
+    <p>Built in COBOL in 2026, on purpose. The names in the simulator honor Grace Hopper and Jean Sammet, who helped give the world COBOL in 1959.</p>
+    <p><a href="https://github.com/iladin/couple-relay">Source on GitHub</a> <a href="https://modelcontextprotocol.io">Model Context Protocol</a> <a href="https://gcc.gnu.org/gcc-15/">GCC 15, home of gcobol</a></p>
+  </div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

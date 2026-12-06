@@ -2,6 +2,8 @@
 
 [![ci](https://github.com/iladin/couple-relay/actions/workflows/ci.yml/badge.svg)](https://github.com/iladin/couple-relay/actions/workflows/ci.yml)
 
+**Project site:** https://iladin.github.io/couple-relay/ (it includes a simulator you can try in the browser)
+
 An [MCP](https://modelcontextprotocol.io) server, written in COBOL and built with **gcobol** (the GCC COBOL front end), that lets two AI assistants leave notes for each other. The intended setup is Daniel's Claude on one side and his wife's ChatGPT on the other.
 
 When she tells ChatGPT she's had a rough day, ChatGPT posts a note with her mood, what happened and what would help. Claude reads it and suggests how Daniel can respond. The relay also works in the other direction.
@@ -52,6 +54,7 @@ For running it for real (systemd, a Cloudflare Tunnel, and connecting Claude and
 | `docs/ARCHITECTURE.md` | How it works, wire formats, record layout, and limits |
 | `docs/DEPLOY.md` | Setup on the NucBox and connecting the assistants |
 | `.github/workflows/ci.yml` | CI: gcobol 15, gcobol 16, and GnuCOBOL 3 |
+| `site/` | The GitHub Pages site, with no build step; deployed by `.github/workflows/pages.yml` |
 
 ## Testing
 
