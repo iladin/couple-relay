@@ -13,7 +13,9 @@
 #include "opentelemetry/exporters/otlp/otlp_file_exporter_options.h"
 #include "opentelemetry/exporters/otlp/otlp_http_exporter_factory.h"
 #include "opentelemetry/exporters/otlp/otlp_http_exporter_options.h"
+#include "opentelemetry/sdk/common/exporter_utils.h"
 #include "opentelemetry/sdk/resource/resource.h"
+#include "opentelemetry/sdk/trace/exporter.h"
 #include "opentelemetry/sdk/trace/simple_processor_factory.h"
 #include "opentelemetry/sdk/trace/tracer_provider.h"
 #include "opentelemetry/sdk/trace/tracer_provider_factory.h"
@@ -52,6 +54,30 @@ void parse_resource_attrs(const std::string &raw, std::map<std::string, std::str
   }
 }
 
+// Circuit breaker: the first failed or timed-out export disables further
+// exports in this process, so a dead collector costs at most ONE timeout
+// (<= 250 ms) per request instead of one per span.
+class TrippingExporter : public trace_sdk::SpanExporter {
+ public:
+  explicit TrippingExporter(std::unique_ptr<trace_sdk::SpanExporter> in) : in_(std::move(in)) {}
+  std::unique_ptr<trace_sdk::Recordable> MakeRecordable() noexcept override { return in_->MakeRecordable(); }
+  opentelemetry::sdk::common::ExportResult Export(
+      const nostd::span<std::unique_ptr<trace_sdk::Recordable>> &spans) noexcept override {
+    if (tripped_) return opentelemetry::sdk::common::ExportResult::kFailure;
+    auto r = in_->Export(spans);
+    if (r != opentelemetry::sdk::common::ExportResult::kSuccess) tripped_ = true;
+    return r;
+  }
+  bool ForceFlush(std::chrono::microseconds t) noexcept override { return tripped_ ? true : in_->ForceFlush(t); }
+  bool Shutdown(std::chrono::microseconds t) noexcept override {
+    return in_->Shutdown(tripped_ ? std::chrono::microseconds(10000) : t);
+  }
+
+ private:
+  std::unique_ptr<trace_sdk::SpanExporter> in_;
+  bool tripped_ = false;
+};
+
 }  // namespace
 
 bool otel_init(const Config &c) {
@@ -72,9 +98,10 @@ bool otel_init(const Config &c) {
       ho.url = c.otlp_url;
       ho.content_type = c.otlp_json ? otlp::HttpRequestContentType::kJson
                                     : otlp::HttpRequestContentType::kBinary;
+      ho.use_json_name = true;
       ho.timeout = std::chrono::milliseconds(c.timeout_ms);
       ho.retry_policy_max_attempts = 1;  // never retry: do not delay the response
-      exporter = otlp::OtlpHttpExporterFactory::Create(ho);
+      exporter = std::make_unique<TrippingExporter>(otlp::OtlpHttpExporterFactory::Create(ho));
     }
     auto processor = trace_sdk::SimpleSpanProcessorFactory::Create(std::move(exporter));
 

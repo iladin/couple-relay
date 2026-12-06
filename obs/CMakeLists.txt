@@ -124,10 +124,10 @@ endif()
 target_link_options(obs PRIVATE -Wl,--exclude-libs,ALL)
 target_compile_definitions(obs PRIVATE OBS_GIT_SHA="${OBS_GIT_SHA}")
 
+if(OBS_BUILD_EXAMPLES)
+  add_subdirectory(examples)   # sets OBS_COBOL_EXAMPLE when gcobol is found
+endif()
 if(OBS_BUILD_TESTS)
   enable_testing()
   add_subdirectory(tests)
-endif()
-if(OBS_BUILD_EXAMPLES)
-  add_subdirectory(examples)
 endif()

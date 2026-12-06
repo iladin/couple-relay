@@ -41,4 +41,6 @@
                 BY VALUE STATUS-V
            CALL "obs_request_end" USING BY VALUE 200 BY VALUE ZERO-I
            CALL "obs_shutdown"
+      * libobs returns 0 from every call, so RETURN-CODE stays 0.
+           MOVE 0 TO RETURN-CODE
            STOP RUN.

@@ -42,8 +42,8 @@ std::string traces_url_from_env() {
 
 extern "C" {
 
-void obs_init(void) {
-  if (g_on) return;
+int obs_init(void) {
+  if (g_on) return 0;
   // Cheap gate: four getenv calls, nothing else, when unconfigured.
   const char *file = env("OBS_OTLP_FILE");
   const char *dsn = env("SENTRY_DSN");
@@ -51,7 +51,7 @@ void obs_init(void) {
   c.otlp_url = file ? std::string() : traces_url_from_env();
   if (file) c.otlp_file = file;
   if (dsn) c.sentry_dsn = dsn;
-  if (!c.otel_on() && !c.sentry_on()) return;
+  if (!c.otel_on() && !c.sentry_on()) return 0;
 
   if (const char *v = env("OTEL_SERVICE_NAME")) c.service_name = v;
   if (const char *v = env("OTEL_RESOURCE_ATTRIBUTES")) c.resource_attrs = v;
@@ -69,10 +69,11 @@ void obs_init(void) {
   g_otel = c.otel_on() && otel_init(c);
   g_sentry = c.sentry_on() && sn_init(c);
   g_on = (g_otel || g_sentry) ? 1 : 0;
+  return 0;
 }
 
-void obs_request_begin(const char *traceparent, int len) {
-  if (!g_on) return;
+int obs_request_begin(const char *traceparent, int len) {
+  if (!g_on) return 0;
   TraceParent tp = parse_traceparent(traceparent, len);
   g_in_request = true;
   g_depth = 0;
@@ -85,67 +86,76 @@ void obs_request_begin(const char *traceparent, int len) {
     g_span = random_hex(8);
   }
   if (g_sentry) sn_set_trace(g_trace, g_span);
+  return 0;
 }
 
-void obs_attr_str(const char *key, const char *val, int len) {
-  if (!g_on) return;
+int obs_attr_str(const char *key, const char *val, int len) {
+  if (!g_on) return 0;
   std::string k = name_from(key);
-  if (!key_allowed(k)) { g_dropped.fetch_add(1, std::memory_order_relaxed); return; }
+  if (!key_allowed(k)) { g_dropped.fetch_add(1, std::memory_order_relaxed); return 0; }
   std::string v = scrub_string(value_from(val, len), 256);
   if (g_otel) otel_attr_str(k, v);
   if (g_sentry) sn_tag(k, v);
+  return 0;
 }
 
-void obs_attr_int(const char *key, long long val) {
-  if (!g_on) return;
+int obs_attr_int(const char *key, long long val) {
+  if (!g_on) return 0;
   std::string k = name_from(key);
-  if (!key_allowed(k)) { g_dropped.fetch_add(1, std::memory_order_relaxed); return; }
+  if (!key_allowed(k)) { g_dropped.fetch_add(1, std::memory_order_relaxed); return 0; }
   if (g_otel) otel_attr_int(k, val);
   if (g_sentry) sn_tag(k, std::to_string(val));
+  return 0;
 }
 
-void obs_span_begin(const char *name) {
-  if (!g_on) return;
+int obs_span_begin(const char *name) {
+  if (!g_on) return 0;
   std::string n = scrub_string(name_from(name), 128);
   ++g_depth;
   if (g_otel) otel_span_begin(n);
   if (g_sentry) sn_crumb("span:" + n);
+  return 0;
 }
 
-void obs_span_end(void) {
-  if (!g_on || g_depth <= 0) return;
+int obs_span_end(void) {
+  if (!g_on || g_depth <= 0) return 0;
   --g_depth;
   if (g_otel) otel_span_end();
+  return 0;
 }
 
-void obs_event(const char *name) {
-  if (!g_on) return;
+int obs_event(const char *name) {
+  if (!g_on) return 0;
   std::string n = scrub_string(name_from(name), 128);
   if (g_otel) otel_event(n);
   if (g_sentry) sn_crumb(n);
+  return 0;
 }
 
-void obs_error(const char *code, const char *message, int len) {
-  if (!g_on) return;
+int obs_error(const char *code, const char *message, int len) {
+  if (!g_on) return 0;
   std::string c = scrub_string(name_from(code, 64), 64);
   std::string m = scrub_string(value_from(message, len, 512), 512);
   if (g_otel) otel_error(c, m);
   if (g_sentry) sn_capture(c, m);
+  return 0;
 }
 
-void obs_request_end(int http_status, int is_error) {
-  if (!g_on) return;
+int obs_request_end(int http_status, int is_error) {
+  if (!g_on) return 0;
   while (g_depth > 0) { --g_depth; if (g_otel) otel_span_end(); }
   if (g_otel) otel_request_end(http_status, is_error != 0);
   g_in_request = false;
+  return 0;
 }
 
-void obs_shutdown(void) {
-  if (!g_on) return;
+int obs_shutdown(void) {
+  if (!g_on) return 0;
   if (g_in_request) obs_request_end(0, 0);
   if (g_otel) otel_shutdown();
   if (g_sentry) sn_shutdown();
   g_on = 0; g_otel = g_sentry = false;
+  return 0;
 }
 
 int obs_enabled(void) { return g_on; }
