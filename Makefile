@@ -1,7 +1,7 @@
 COBOL    ?= gcobol
 # Extra compiler flags, e.g. make COBFLAGS="--coverage -O0 -g"
 COBFLAGS ?=
-SRC   := src/relay.cbl
+SRC   := src/relay.cbl src/jsonscan.cbl
 
 .PHONY: all gnucobol test clean
 

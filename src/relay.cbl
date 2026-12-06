@@ -91,22 +91,20 @@ WORKING-STORAGE SECTION.
 *> body buffer is a little larger than the cap so scans may peek past
 *> the end without ever leaving the field.
 01 WS-BODY                     PIC X(16400).
-01 WS-BODY-LEN                 PIC 9(7) VALUE 0.
+01 WS-BODY-LEN                 PIC S9(9) COMP-5 VALUE 0.
 
 *> ---------------- minimal JSON key lookup ----------------
 01 WS-KEY                      PIC X(32).
-01 WS-KEY-LEN                  PIC 99.
-01 WS-SCAN-FROM                PIC 9(7) VALUE 1.
+01 WS-KEY-LEN                  PIC S9(9) COMP-5.
+01 WS-SCAN-FROM                PIC S9(9) COMP-5 VALUE 1.
 01 WS-FOUND                    PIC X.
 01 WS-VAL                      PIC X(8000).
-01 WS-VAL-LEN                  PIC 9(7).
-01 WS-VAL-START                PIC 9(7).
+01 WS-VAL-LEN                  PIC S9(9) COMP-5.
+01 WS-VAL-START                PIC S9(9) COMP-5.
 *> S = string (raw, still JSON-escaped)  R = number/true/false/null
 *> O = object/array  X = malformed
 01 WS-VAL-TYPE                 PIC X.
-01 WS-SCAN-DONE                PIC X.
 01 WS-I                        PIC 9(7).
-01 WS-J                        PIC 9(7).
 01 WS-K                        PIC 9(7).
 01 WS-CTRL-CHARS               PIC X(32) VALUE
     X"000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F".
@@ -974,92 +972,15 @@ NUM-TO-TXT.
     MOVE FUNCTION TRIM(WS-NUM-ED) TO WS-NUM-TXT.
 
 *> ===================================================================
-*> FIND-KEY: locate "key": at or after WS-SCAN-FROM and capture value.
-*> Not a full JSON parser: good enough for the MCP messages we accept.
+*> FIND-KEY: thin wrapper over the jsonscan subprogram (src/jsonscan.cbl).
+*> In: WS-KEY/WS-KEY-LEN, WS-SCAN-FROM.
+*> Out: WS-FOUND, WS-VAL-TYPE, WS-VAL-LEN, WS-VAL-START, WS-VAL.
 *> ===================================================================
 FIND-KEY.
-    MOVE "N" TO WS-FOUND
-    MOVE 0 TO WS-VAL-LEN WS-VAL-START
-    MOVE "X" TO WS-VAL-TYPE
-    MOVE WS-SCAN-FROM TO WS-I
-    PERFORM UNTIL WS-FOUND = "Y"
-                  OR WS-I + WS-KEY-LEN - 1 > WS-BODY-LEN
-        IF WS-BODY(WS-I:WS-KEY-LEN) = WS-KEY(1:WS-KEY-LEN)
-            MOVE "Y" TO WS-SCAN-DONE
-            IF WS-I > 1
-                IF WS-BODY(WS-I - 1:1) = "\"
-                    *> an escaped quote inside some string value
-                    MOVE "N" TO WS-SCAN-DONE
-                END-IF
-            END-IF
-            IF WS-SCAN-DONE = "Y"
-                COMPUTE WS-J = WS-I + WS-KEY-LEN
-                PERFORM SKIP-WS
-                IF WS-BODY(WS-J:1) = ":"
-                    ADD 1 TO WS-J
-                    PERFORM SKIP-WS
-                    PERFORM TAKE-VALUE
-                    MOVE "Y" TO WS-FOUND
-                END-IF
-            END-IF
-        END-IF
-        ADD 1 TO WS-I
-    END-PERFORM.
-
-SKIP-WS.
-    PERFORM UNTIL WS-J > WS-BODY-LEN
-                  OR (WS-BODY(WS-J:1) NOT = SPACE
-                      AND WS-BODY(WS-J:1) NOT = X"09"
-                      AND WS-BODY(WS-J:1) NOT = X"0A"
-                      AND WS-BODY(WS-J:1) NOT = X"0D")
-        ADD 1 TO WS-J
-    END-PERFORM.
-
-TAKE-VALUE.
-    MOVE WS-J TO WS-VAL-START
-    EVALUATE TRUE
-        WHEN WS-J > WS-BODY-LEN
-            MOVE "X" TO WS-VAL-TYPE
-        WHEN WS-BODY(WS-J:1) = '"'
-            ADD 1 TO WS-J
-            MOVE WS-J TO WS-K
-            MOVE "N" TO WS-SCAN-DONE
-            PERFORM UNTIL WS-SCAN-DONE = "Y" OR WS-J > WS-BODY-LEN
-                EVALUATE WS-BODY(WS-J:1)
-                    WHEN "\"
-                        ADD 2 TO WS-J
-                    WHEN '"'
-                        MOVE "Y" TO WS-SCAN-DONE
-                    WHEN OTHER
-                        ADD 1 TO WS-J
-                END-EVALUATE
-            END-PERFORM
-            IF WS-SCAN-DONE = "Y"
-                MOVE "S" TO WS-VAL-TYPE
-                COMPUTE WS-VAL-LEN = WS-J - WS-K
-                IF WS-VAL-LEN > 0 AND WS-VAL-LEN <= 8000
-                    MOVE WS-BODY(WS-K:WS-VAL-LEN) TO WS-VAL
-                END-IF
-            ELSE
-                MOVE "X" TO WS-VAL-TYPE
-            END-IF
-        WHEN WS-BODY(WS-J:1) = "{" OR WS-BODY(WS-J:1) = "["
-            MOVE "O" TO WS-VAL-TYPE
-        WHEN OTHER
-            MOVE WS-J TO WS-K
-            PERFORM UNTIL WS-J > WS-BODY-LEN
-                          OR WS-BODY(WS-J:1) = ","
-                          OR WS-BODY(WS-J:1) = "}"
-                          OR WS-BODY(WS-J:1) = "]"
-                          OR WS-BODY(WS-J:1) = SPACE
-                ADD 1 TO WS-J
-            END-PERFORM
-            MOVE "R" TO WS-VAL-TYPE
-            COMPUTE WS-VAL-LEN = WS-J - WS-K
-            IF WS-VAL-LEN > 0 AND WS-VAL-LEN <= 8000
-                MOVE WS-BODY(WS-K:WS-VAL-LEN) TO WS-VAL
-            END-IF
-    END-EVALUATE.
+    CALL "jsonscan" USING WS-BODY WS-BODY-LEN WS-KEY WS-KEY-LEN
+                          WS-SCAN-FROM WS-FOUND WS-VAL-TYPE
+                          WS-VAL-LEN WS-VAL-START WS-VAL
+    END-CALL.
 
 *> ===================================================================
 *> HTTP response
