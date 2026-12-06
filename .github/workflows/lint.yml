@@ -23,7 +23,7 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             python3 python3-pip ca-certificates curl
           pip install --break-system-packages pre-commit
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install git and initialize a throwaway repo for pre-commit
         # pre-commit needs a git work tree and clones hook repos with git. The
         # checkout is done, so installing git now is safe. Hooks run against

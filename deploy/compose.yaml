@@ -13,6 +13,7 @@ services:
       dockerfile: Dockerfile
       args:
         VERSION: ${RELAY_VERSION:-dev}
+        OBS: ${RELAY_OBS:-1} # 0 = lean image without the telemetry shim
     pull_policy: missing
     env_file: .env
     environment:
@@ -30,11 +31,11 @@ services:
       - no-new-privileges:true
     user: "10001:10001"
     restart: unless-stopped
-    # healthcheck comes from the image (/app/healthcheck.sh)
+    # healthcheck comes from the image (/app/healthcheck.sh: GET /healthz, Host: localhost)
 
   cloudflared:
     profiles: [tunnel]
-    image: cloudflare/cloudflared:latest # TODO: pin by digest
+    image: cloudflare/cloudflared:2026.11.2
     command: tunnel --no-autoupdate run
     environment:
       TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
