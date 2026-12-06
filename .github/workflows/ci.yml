@@ -32,12 +32,17 @@ jobs:
 
   gnucobol:
     name: GnuCOBOL 3 (Ubuntu 24.04)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
+    # Run in a container like the gcobol jobs. This repo uses SHA-256 objects,
+    # and actions/checkout's git fetch on the bare runner can't resolve them.
+    # With no git in the container, checkout falls back to the REST API tarball.
+    container: ubuntu:24.04
     steps:
       - name: Install toolchain
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq gnucobol socat jq
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            gnucobol make socat jq curl util-linux ca-certificates
       - uses: actions/checkout@v4
       - name: Build
         run: make gnucobol
