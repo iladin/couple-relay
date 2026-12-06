@@ -220,3 +220,63 @@ no-op cost: `bench_noop` measures about 0.012 us per request (9 calls) and
 * Sentry crash stacks pointing at COBOL source lines, and `sentry-cli` debug
   file upload, are Phase 3 spikes still to do.
 * Sentry's OTLP endpoint drops span events; see `deploy/otel-collector.yaml`.
+
+## Integration (COBOL server wired to libobs)
+
+This section supersedes the earlier remarks that the server is "not wired yet" and that wiring is a "later wave": `src/relay.cbl` now makes the calls below. It also adds `GET /healthz` and version stamping; see `docs/ARCHITECTURE.md`.
+
+### Building
+
+| Command | Result |
+|---|---|
+| `make`, `make test`, `make gnucobol` | Default. Links `src/obs_stub.cbl` (pure COBOL, no-op `obs_*` programs). Needs only gcobol or cobc and make. No cmake, no g++, no SDKs. |
+| `make OBS=1` | Runs `cmake -S obs -B build/obs -DOBS_FETCH_DEPS=ON`, builds `libobs.so` and `libobs_backend.so` there (`nice`, `OBS_JOBS=1` by default), and links `relay` against libobs instead of the stub (`-L build/obs -lobs -lstdc++`). |
+| `make obs-libs` | Only builds the two libraries (`OBS=1` is implied for the target). |
+| `OBS=1 make test` | The same 122 end-to-end checks with the real shim linked and no telemetry configured. |
+| `tests/integration/obs-test.sh ./relay` | Telemetry integration test for an `OBS=1` binary (needs python3 and jq besides the usual tools). |
+| `make VERSION=1.2.3` | Overrides the stamped version (a Docker build has no `.git`). `make print-version` prints it. |
+| `scripts/obs-bench.sh stub-relay obs-relay [N]` | Latency table below. |
+
+Knobs: `OBS_JOBS` (cmake parallelism, default 1), `OBS_DIR` (default `build/obs`), `OBS_CMAKE_ARGS` (extra cmake arguments, for example `-DFETCHCONTENT_SOURCE_DIR_OPENTELEMETRY-CPP=...` to reuse a source tree), `OBS_ABS_RPATH` (default 1: the absolute `OBS_DIR` is added to the rpath so a binary copied elsewhere, as `tests/run-tests.sh` does, still finds the libraries; pass `OBS_ABS_RPATH=0` for images). The rpath is always `$ORIGIN:$ORIGIN/lib` first, so an image can put `relay` next to `libobs.so` and `libobs_backend.so` (or in `lib/`). `libgcobol` must be on `LD_LIBRARY_PATH` at run time for a source-built compiler. Switching `OBS`, `OBS_DIR` or `COBFLAGS` relinks `relay` (a stamp file in `build/` records the configuration).
+
+### What the server reports
+
+| Call | Where | Values |
+|---|---|---|
+| `setenv("OBS_RELEASE")`, `obs_init` | start | the build version, so `service.version` and the Sentry release equal `serverInfo.version` and `/healthz` |
+| `obs_request_begin` | after the request is read | the `traceparent` header, verbatim (64 bytes max); malformed values are ignored by the shim |
+| `http.request.method` | routing | GET, POST, DELETE, PUT, PATCH, HEAD, OPTIONS, else `_OTHER` |
+| `http.route` | routing | `/mcp/{token}` (any path under `/mcp/`, including unknown tokens) or `/healthz`; absent for other paths |
+| `relay.caller` | known token | the configured name only; absent on 404 and `/healthz` |
+| `mcp.method` | JSON-RPC dispatch | `initialize`, `ping`, `tools/list`, `tools/call`, `notifications/initialized`, `notifications/cancelled`, else `_other` |
+| `mcp.protocol_version` | initialize | the negotiated version |
+| `mcp.tool` | tools/call | `post_message`, `read_messages`, else `_unknown` |
+| `relay.note_id`, `relay.store.records` | post_message | new id, record count after the post |
+| `relay.box`, `relay.result_count`, `relay.store.records` | read_messages | box, notes returned, records scanned |
+| spans `relay.store.scan`, `relay.store.append` | file I/O | children of the request span |
+| `obs_request_end` | after the response is written | the real HTTP status |
+
+`obs_error` is called, at most once per request, with the codes `storage.append_failed`, `storage.open_failed`, `storage.read_failed`, `storage.healthcheck_failed` and `config.invalid` (the last on every non-health request while `relay.conf` is broken). The messages are fixed texts plus a two-character file status. A record that does not fit (client input) raises the event `relay.record.too_large`, not an error. 404, 403, 405, 413 and validation errors are not errors. `/healthz` has no `mcp.*` attributes; a `503` for bad config is silent, a `503` for storage is an error.
+
+Spans start when the request has been read, so a slow client does not inflate them; the response is written before `obs_request_end`, so telemetry export happens after the client has its answer but before the process exits and releases the `flock`.
+
+### Privacy test
+
+`tests/integration/obs-test.sh` sends a post whose message, mood, wants, about and urgency hold unique sentinels (`SENTINEL-MSG-7f3a`, ...), uses real tokens, requests an unknown token whose text is also a sentinel, puts a sentinel into a JSON-RPC method name, and forces a storage fault with sentinel content. It then searches every byte the capture server stored (OTLP/JSON, OTLP/protobuf, Sentry envelopes, request metadata) for the sentinels, both tokens, the unknown token, and any `/mcp/<token characters>` path. Nothing is found. The capture server stores bodies after gzip decoding, so this is the decoded form of what left the process; a TLS or compression layer could only hide more, not less. The test also checks that only allow-listed attribute keys appear on any span.
+
+### Latency
+
+Measured with `scripts/obs-bench.sh` on the 2-CPU development box while two other jobs were running (load average about 3), N = 200 per cell, `ping` and `read_messages` with 20 stored notes, one request at a time through socat. "response" is curl `time_total`; "close" is until the connection closes, which is when the process has exited and flushed its telemetry (the next request waits for that, because of `flock`). Milliseconds.
+
+| Workload | Case | response p50 | response p95 | close p50 | close p95 | close p95 over stub |
+|---|---|---|---|---|---|---|
+| ping | stub (no-op COBOL stubs) | 4.3 | 6.7 | 3.5 | 5.7 | 0 |
+| ping | libobs linked, no telemetry env | 5.4 | 7.4 | 4.2 | 7.2 | +1.5 |
+| ping | OTLP protobuf to capture server | 8.2 | 12.0 | 8.2 | 13.9 | +8.2 |
+| ping | OTLP + Sentry DSN (no errors) | 8.7 | 13.4 | 11.2 | 15.4 | +9.7 |
+| read | stub (no-op COBOL stubs) | 4.1 | 6.0 | 4.4 | 5.0 | 0 |
+| read | libobs linked, no telemetry env | 5.3 | 11.1 | 4.5 | 7.1 | +2.1 |
+| read | OTLP protobuf to capture server | 9.8 | 13.7 | 9.5 | 13.7 | +8.7 |
+| read | OTLP + Sentry DSN (no errors) | 12.0 | 16.7 | 12.5 | 16.3 | +11.3 |
+
+Against ADR-001's budget (enabled overhead p95 under 15 ms over baseline): the worst cell, OTLP plus Sentry on `read_messages`, adds 11.3 ms at p95, so the budget holds with about 3.7 ms of headroom, on a busy machine. Median overhead is about 5 to 8 ms. The no-op path (libobs linked, nothing configured) costs about 0.7 to 1.1 ms median and 1.5 to 2 ms at p95 (loading `libobs.so` and `libstdc++`), which is small but not zero; the stub build costs nothing. A dead collector (connection refused) adds about 7 ms and never more than the 250 ms exporter cap; the integration test asserts under 300 ms, and a collector that accepts and never answers stays under 1 s per request (measured about 270 ms).

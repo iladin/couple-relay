@@ -6,6 +6,10 @@
 #
 # Usage: tests/run-tests.sh [path/to/relay]      (default ./relay)
 # Needs: socat, flock, curl, jq
+# Env:   EXPECT_VERSION  version string the binary must report (make test sets
+#        it from scripts/version.sh; otherwise it is asked of make).
+# Works for the stub build and for make OBS=1 builds (libobs found through the
+# binary's rpath).
 set -u
 
 RELAY_BIN="$(cd "$(dirname "${1:-./relay}")" && pwd)/$(basename "${1:-./relay}")"
@@ -239,6 +243,69 @@ wife $TB
 allow-origin https://a-very-long-origin-name-that-exceeds-twenty-four-characters.example.com"
 expect_eq "long allow-origin line is not a user"  "$(hstatus /mcp/a-very-long-origin-name-that-exceeds-twenty-four-characters.example.com)" 404
 expect_eq "users unaffected by long directive"   "$(hstatus /mcp/$TA)" 200
+
+echo "[healthz and version]"
+HZ_VERSION="${EXPECT_VERSION:-$(make -s -C "$ROOT/.." print-version 2>/dev/null)}"
+start_server "$CONF"
+hz() { curl -sS -o /dev/null -w '%{http_code}' "$@" "$URL/healthz"; }
+R=$(curl -sS -D "$WORK/hz.hdr" "$URL/healthz")
+expect_jq "healthz ok shape"                    "$R" '. == {"status":"ok","version":.version}'
+expect_jq "healthz version is a non-empty string" "$R" '(.version | type) == "string" and (.version | length) > 0'
+[ -n "$HZ_VERSION" ] && expect_eq "healthz version matches the build" "$(printf '%s' "$R" | jq -r .version)" "$HZ_VERSION"
+expect_eq "healthz is application/json"         "$(tr -d '\r' < "$WORK/hz.hdr" | grep -i '^content-type:' | cut -d' ' -f2)" "application/json"
+expect_eq "healthz needs no token (200)"        "$(hz)" 200
+expect_eq "healthz ignores query string"        "$(curl -sS -o /dev/null -w '%{http_code}' "$URL/healthz?probe=1")" 200
+expect_eq "healthz with trailing slash is 404"  "$(curl -sS -o /dev/null -w '%{http_code}' "$URL/healthz/")" 404
+expect_eq "POST /healthz -> 405"                "$(status POST /healthz '{}')" 405
+expect_eq "DELETE /healthz -> 405"              "$(status DELETE /healthz)" 405
+expect_eq "405 on healthz says Allow: GET"      "$(curl -sS -D - -o /dev/null -X POST "$URL/healthz" | tr -d '\r' | grep -i '^allow:' | cut -d' ' -f2)" GET
+R=$(rpc "$TA" '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}')
+HV=$(curl -sS "$URL/healthz" | jq -r .version)
+expect_eq "serverInfo.version equals healthz version" "$(printf '%s' "$R" | jq -r .result.serverInfo.version)" "$HV"
+[ -n "$HZ_VERSION" ] && expect_eq "serverInfo.version matches the build" "$(printf '%s' "$R" | jq -r .result.serverInfo.version)" "$HZ_VERSION"
+call "$TA" post_message '{"message":"before health"}' >/dev/null
+SZ=$(stat -c %s "$WORK/relay.dat")
+for _ in 1 2 3; do hz >/dev/null; done
+expect_eq "healthz appends nothing to relay.dat" "$(stat -c %s "$WORK/relay.dat")" "$SZ"
+R=$(call "$TB" read_messages '{}')
+expect_jq "healthz leaves the store readable"   "$R" '[.result.structuredContent.messages[].message] == ["before health"]'
+rm -f "$WORK/relay.dat"
+expect_eq "healthz with no relay.dat yet -> 200" "$(hz)" 200
+expect_eq "healthz creates an empty store only"  "$(stat -c %s "$WORK/relay.dat")" 0
+rm -f "$WORK/relay.dat"; mkdir "$WORK/relay.dat"
+expect_eq "unusable storage -> 503"             "$(hz)" 503
+expect_jq "503 storage body"                    "$(curl -sS "$URL/healthz")" '. == {"status":"unhealthy","reason":"storage"}'
+R=$(call "$TA" post_message '{"message":"x"}')
+expect_jq "post on broken storage is a tool error" "$R" '.result.isError == true and (.result.content[0].text | test("storage error"))'
+rmdir "$WORK/relay.dat"
+expect_eq "healthz recovers when storage returns" "$(hz)" 200
+# exit status must be 0 even though libobs calls (or stubs) ran (gcobol copies
+# a CALL's return value into RETURN-CODE)
+( cd "$WORK" && printf 'GET /healthz HTTP/1.1\r\n\r\n' | ./relay >/dev/null ); expect_eq "exit status 0 after healthz" "$?" 0
+( cd "$WORK" && printf 'POST /mcp/%s HTTP/1.1\r\nContent-Length: 40\r\n\r\n{"jsonrpc":"2.0","id":1,"method":"ping"}\n' "$TA" | ./relay >/dev/null ); expect_eq "exit status 0 after an MCP call" "$?" 0
+expect_eq "valid traceparent header is harmless" "$(curl -sS -o /dev/null -w '%{http_code}' -H 'traceparent: 00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01' -X POST "$URL/mcp/$TA" --data-binary "$PING")" 200
+expect_eq "garbage traceparent header is harmless" "$(curl -sS -o /dev/null -w '%{http_code}' -H 'traceparent: zz-not-a-trace' -X POST "$URL/mcp/$TA" --data-binary "$PING")" 200
+expect_eq "empty traceparent header is harmless" "$(curl -sS -o /dev/null -w '%{http_code}' -H 'traceparent:' -X POST "$URL/mcp/$TA" --data-binary "$PING")" 200
+start_server "daniel short
+wife $TB"
+expect_eq "unhealthy config -> 503"             "$(hz)" 503
+expect_jq "503 config body"                     "$(curl -sS "$URL/healthz")" '. == {"status":"unhealthy","reason":"config"}'
+rm -f "$WORK/relay.conf"
+expect_eq "missing relay.conf -> 503"           "$(hz)" 503
+start_server "daniel $TA
+wife $TB
+allow-host relay.example.com
+allow-host localhost
+allow-origin https://relay.example.com"
+expect_eq "healthz with the public Host -> 200"   "$(hz -H 'Host: relay.example.com')" 200
+expect_eq "healthz with Host:port -> 200"         "$(hz -H 'Host: localhost:8787')" 200
+expect_eq "healthz foreign Host -> 403"           "$(hz -H 'Host: evil.example.com')" 403
+expect_eq "healthz foreign Origin -> 403"         "$(hz -H 'Host: relay.example.com' -H 'Origin: https://evil.example.com')" 403
+expect_eq "healthz allowed Origin -> 200"         "$(hz -H 'Host: relay.example.com' -H 'Origin: https://relay.example.com')" 200
+expect_eq "POST /healthz foreign Host -> 403"     "$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Host: evil.example.com' "$URL/healthz")" 403
+start_server "$CONF"
+expect_eq "healthz with no allow-lists, any Host" "$(hz -H 'Host: whatever.example')" 200
+expect_eq "healthz with an Origin and no allow-origin -> 403" "$(hz -H 'Origin: http://evil.example.com')" 403
 
 echo
 echo "passed: $PASS  failed: $FAIL"
