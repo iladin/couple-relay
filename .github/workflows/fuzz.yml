@@ -1,0 +1,69 @@
+name: fuzz
+
+# Nightly AFL++ run against the relay's HTTP/JSON-RPC parser, plus the
+# exception-checked replay of the corpus. Fails if a crash or hang is found.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: "Fuzzing budget in seconds"
+        default: "600"
+
+permissions:
+  contents: read
+
+env:
+  AFL_TAG: v4.34c
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    # Container without git: this repo uses SHA-256 objects and actions/checkout's
+    # git path fails on them; without git it falls back to the REST tarball (see ci.yml).
+    container: ubuntu:26.04
+    timeout-minutes: 40
+    steps:
+      - name: Install toolchain
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            gcobol-15 gcc-15 g++-15 gcc-15-plugin-dev make socat jq curl util-linux \
+            ca-certificates coreutils
+      - uses: actions/checkout@v4
+      - name: Hardening replay (exception-checked build, corpus + regressions)
+        run: COBOL=gcobol-15 tests/hardening/run.sh
+      - name: Restore corpus from last run
+        uses: actions/cache/restore@v4
+        with:
+          path: work/findings
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
+      - name: Build AFL++ ${{ env.AFL_TAG }} against GCC 15 (GCC plugin mode)
+        run: |
+          curl -fsSL "https://github.com/AFLplusplus/AFLplusplus/archive/refs/tags/${AFL_TAG}.tar.gz" -o /tmp/afl.tgz
+          mkdir /tmp/aflsrc && tar -xzf /tmp/afl.tgz -C /tmp/aflsrc --strip-components=1
+          make -C /tmp/aflsrc -j2 source-only NO_PYTHON=1 NO_NYX=1 CC=gcc-15 CXX=g++-15 LLVM_CONFIG=/nonexistent
+          test -f /tmp/aflsrc/afl-gcc-pass.so
+      - name: Fuzz
+        run: |
+          fuzz/run.sh /tmp/aflsrc work "${{ github.event.inputs.seconds || '600' }}" gcobol-15
+      - name: Save corpus cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: work/findings
+          key: fuzz-corpus-${{ github.run_id }}
+      - name: Upload corpus and crashes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-findings
+          path: |
+            work/findings/main/queue
+            work/findings/main/crashes
+            work/findings/main/hangs
+            work/findings/main/fuzzer_stats
+            work/afl.log
+          if-no-files-found: ignore

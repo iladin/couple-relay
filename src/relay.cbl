@@ -108,6 +108,8 @@ WORKING-STORAGE SECTION.
 01 WS-HDR-UP                   PIC X(64).
 01 WS-HDR-VAL                  PIC X(256).
 01 WS-CLEN                     PIC 9(9) VALUE 0.
+01 WS-CL-TXT                  PIC X(256).
+01 WS-CL-D                    PIC 9(4).
 01 WS-MAX-BODY                 PIC 9(7) VALUE 16384.
 *> body buffer is a little larger than the cap so scans may peek past
 *> the end without ever leaving the field.
@@ -433,7 +435,20 @@ READ-REQUEST.
             END-UNSTRING
             MOVE FUNCTION UPPER-CASE(WS-HDR-NAME) TO WS-HDR-UP
             IF WS-HDR-UP = "CONTENT-LENGTH"
-                COMPUTE WS-CLEN = FUNCTION NUMVAL(WS-HDR-VAL)
+                MOVE FUNCTION TRIM(WS-HDR-VAL) TO WS-CL-TXT
+                MOVE 0 TO WS-CL-D WS-CLEN
+                INSPECT WS-CL-TXT TALLYING WS-CL-D
+                    FOR CHARACTERS BEFORE INITIAL SPACE
+                IF WS-CL-D > 9
+                    MOVE 999999999 TO WS-CLEN
+                ELSE
+                    IF WS-CL-D > 0
+                        IF WS-CL-TXT(1:WS-CL-D) IS NUMERIC
+                            COMPUTE WS-CLEN =
+                                FUNCTION NUMVAL(WS-CL-TXT(1:WS-CL-D))
+                        END-IF
+                    END-IF
+                END-IF
             END-IF
             IF WS-HDR-UP = "HOST" OR WS-HDR-UP = "ORIGIN"
                 PERFORM CAPTURE-HDR-VALUE
