@@ -1,0 +1,93 @@
+name: codeql
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # SHA-256 WORKAROUND (docs/PACKAGING.md): CodeQL's init/analyze need the sources
+  # on disk. Check out in a git-less container and pass the tree as an artifact.
+  # CAVEAT: CodeQL's own git calls (e.g. file diff for PRs) may still fail on a
+  # SHA-256 repo. If that happens, this workflow is best run via workflow_dispatch only.
+  source:
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    steps:
+      - run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates tar gzip
+      - uses: actions/checkout@v4
+      - run: tar -czf /tmp/source.tgz --exclude=.git .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source
+          path: /tmp/source.tgz
+          retention-days: 1
+
+  detect:
+    needs: source
+    runs-on: ubuntu-latest
+    outputs:
+      has_cpp: ${{ steps.d.outputs.has_cpp }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: source
+      - id: d
+        run: |
+          tar -xzf source.tgz
+          if find . -type f \( -name '*.c' -o -name '*.cc' -o -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \) | grep -q .; then
+            echo has_cpp=true >> "$GITHUB_OUTPUT"
+          else
+            echo has_cpp=false >> "$GITHUB_OUTPUT"
+          fi
+
+  analyze-actions:
+    needs: source
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: source
+      - run: tar -xzf source.tgz && rm source.tgz
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: actions
+          build-mode: none
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:actions"
+
+  # Only runs once C/C++ (the obs/ shim) exists. COBOL is not supported by CodeQL.
+  analyze-cpp:
+    needs: detect
+    if: needs.detect.outputs.has_cpp == 'true'
+    runs-on: ubuntu-latest
+    continue-on-error: true # build-mode none for c-cpp is lightly tested on odd layouts; do not block merges
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: source
+      - run: tar -xzf source.tgz && rm source.tgz
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: c-cpp
+          build-mode: none
+      - uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:c-cpp"

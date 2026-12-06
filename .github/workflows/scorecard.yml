@@ -1,0 +1,62 @@
+name: scorecard
+
+# OpenSSF Scorecard. CAVEAT: scorecard-action inspects the repo through the GitHub
+# API and its bundled git logic; on a SHA-256 object-format repository it may fail
+# or report partial results. Weekly + push are enabled so the first run shows
+# whether it works; if it fails, drop the schedule/push triggers and keep
+# workflow_dispatch only (see docs/PACKAGING.md).
+on:
+  branch_protection_rule:
+  schedule:
+    - cron: "23 5 * * 1"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: read-all
+
+jobs:
+  # SHA-256 WORKAROUND: scorecard-action's docs require actions/checkout, which
+  # fails on this repo's bare runner; do it in a git-less container as an artifact
+  # and let scorecard use the API (repo_token) for the rest.
+  source:
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    steps:
+      - run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates tar gzip
+      - uses: actions/checkout@v4
+      - run: tar -czf /tmp/source.tgz --exclude=.git .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source
+          path: /tmp/source.tgz
+          retention-days: 1
+
+  analysis:
+    needs: source
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write # SARIF upload
+      id-token: write        # publish results / badge
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: source
+      - run: tar -xzf source.tgz && rm source.tgz
+      - uses: ossf/scorecard-action@v2.4.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scorecard-sarif
+          path: results.sarif
+          retention-days: 5
+      - uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: results.sarif

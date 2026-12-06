@@ -1,0 +1,31 @@
+# Overlay: OpenTelemetry collector plus grafana/otel-lgtm.
+#   docker compose -f deploy/compose.yaml -f deploy/compose.observability.yaml up -d
+# The collector config (deploy/otel-collector.yaml) is owned by the telemetry track.
+# The relay only emits telemetry once the libobs shim exists and OTEL_* is set.
+services:
+  relay:
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_SERVICE_NAME: couple-relay
+    depends_on:
+      - otel-collector
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest # TODO: pin version
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    depends_on:
+      - lgtm
+    restart: unless-stopped
+
+  lgtm:
+    image: grafana/otel-lgtm:latest # TODO: pin version
+    ports:
+      - "127.0.0.1:3000:3000" # Grafana
+    volumes:
+      - lgtm-data:/data
+    restart: unless-stopped
+
+volumes:
+  lgtm-data:

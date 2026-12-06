@@ -1,0 +1,13 @@
+.git
+.github
+site
+docs
+tests/.work
+relay
+relay.dat
+relay.conf
+relay.lock
+*.gcda
+*.gcno
+*.md
+!README.md

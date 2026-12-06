@@ -1,0 +1,52 @@
+# couple-relay: docker compose -f deploy/compose.yaml up -d
+# Needs deploy/.env (copy deploy/.env.example text from docs/PACKAGING.md) with
+# RELAY_NAME_A, RELAY_TOKEN_A, RELAY_NAME_B, RELAY_TOKEN_B.
+# Public access: docker compose -f deploy/compose.yaml --profile tunnel up -d  (needs TUNNEL_TOKEN)
+name: couple-relay
+
+services:
+  relay:
+    image: ${RELAY_IMAGE:-ghcr.io/iladin/couple-relay}:${RELAY_VERSION:-latest}
+    # Fallback: `docker compose build` builds locally when the image is not pullable.
+    build:
+      context: ..
+      dockerfile: Dockerfile
+      args:
+        VERSION: ${RELAY_VERSION:-dev}
+    pull_policy: missing
+    env_file: .env
+    environment:
+      PORT: "8787"
+      BIND: 0.0.0.0
+    volumes:
+      - relay-data:/data
+    ports:
+      - "127.0.0.1:8787:8787"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    user: "10001:10001"
+    restart: unless-stopped
+    # healthcheck comes from the image (/app/healthcheck.sh)
+
+  cloudflared:
+    profiles: [tunnel]
+    image: cloudflare/cloudflared:latest # TODO: pin by digest
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      relay:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    # In the Cloudflare dashboard, point the public hostname at http://relay:8787
+
+volumes:
+  relay-data:

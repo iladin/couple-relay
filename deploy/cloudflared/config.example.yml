@@ -1,0 +1,8 @@
+# Example for a locally-managed tunnel (cloudflared tunnel run). With the compose
+# `tunnel` profile you normally use a remotely-managed tunnel and TUNNEL_TOKEN instead.
+tunnel: <TUNNEL-UUID>
+credentials-file: /etc/cloudflared/<TUNNEL-UUID>.json
+ingress:
+  - hostname: relay.example.com
+    service: http://relay:8787
+  - service: http_status:404

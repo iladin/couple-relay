@@ -80,3 +80,16 @@ ChatGPT asks for confirmation before each `post_message` call, because it's a wr
 
 - `make gnucobol` builds with GnuCOBOL 3.x (`apt install gnucobol`).
 - To build gcobol from source, use https://github.com/iladin/gcobol-docker, then `make COBOL=/usr/local/gcc-15.1.0/bin/gcobol`. Make sure `relay` can find `libgcobol.so`: add `Environment=LD_LIBRARY_PATH=/usr/local/gcc-15.1.0/lib64` to the systemd unit, or link with `-Wl,-rpath,/usr/local/gcc-15.1.0/lib64`.
+
+## Docker
+
+The release workflow publishes `ghcr.io/iladin/couple-relay`. State lives in the `/data` volume. Configure with env vars or a mounted `relay.conf`:
+
+```sh
+printf 'RELAY_NAME_A=daniel\nRELAY_TOKEN_A=%s\nRELAY_NAME_B=wife\nRELAY_TOKEN_B=%s\n' \
+  "$(openssl rand -hex 24)" "$(openssl rand -hex 24)" > deploy/.env
+docker compose -f deploy/compose.yaml up -d                     # relay on 127.0.0.1:8787
+docker compose -f deploy/compose.yaml --profile tunnel up -d    # plus cloudflared (needs TUNNEL_TOKEN)
+```
+
+The container refuses to start if a token is shorter than 24 characters or still the placeholder. Back up the `relay-data` volume. See [PACKAGING.md](PACKAGING.md) for details, signing and the systemd socket-activation alternative.
