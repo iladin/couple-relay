@@ -1,6 +1,6 @@
 # Conformance findings
 
-Real protocol gaps found by the official suite (`@modelcontextprotocol/conformance` 0.1.16). 
+Real protocol gaps found by the official suite (`@modelcontextprotocol/conformance` 0.1.16).
 
 ## 1. No Host/Origin validation (scenario `dns-rebinding-protection`): FIXED
 

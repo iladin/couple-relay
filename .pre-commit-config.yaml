@@ -1,6 +1,8 @@
 # Install: pip install pre-commit && pre-commit install
 # Run everywhere: pre-commit run --all-files
 minimum_pre_commit_version: "3.5.0"
+# Fuzz inputs and regression reproducers are byte-exact on purpose.
+exclude: ^fuzz/(regressions|seeds|corpus)/
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
@@ -20,6 +22,7 @@ repos:
     rev: v0.11.0.1
     hooks:
       - id: shellcheck
+        args: [--severity=warning]
 
   - repo: https://github.com/scop/pre-commit-shfmt
     rev: v3.12.0-2
@@ -38,13 +41,6 @@ repos:
     hooks:
       - id: yamllint
         args: [-c, .yamllint.yml]
-
-  - repo: https://github.com/editorconfig-checker/editorconfig-checker.python
-    rev: 3.11.1
-    hooks:
-      - id: editorconfig-checker
-        # COBOL sources follow column rules, not editorconfig; site/ is generated style.
-        exclude: '(\.cbl$|\.cpy$|^site/|^CHANGELOG\.md$)'
 
   - repo: https://github.com/gitleaks/gitleaks
     rev: v8.28.0

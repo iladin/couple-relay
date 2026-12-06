@@ -5,4 +5,4 @@
 # its cwd, must start in /data.)
 cd "${DATA_DIR:-/data}" || exit 1
 exec socat -T 30 TCP-LISTEN:"${PORT:-8787}",bind="${BIND:-0.0.0.0}",reuseaddr,fork \
-     EXEC:"flock relay.lock ${RELAY_BIN:-/app/relay}"
+    EXEC:"flock relay.lock ${RELAY_BIN:-/app/relay}"

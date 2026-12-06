@@ -10,12 +10,16 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 COBOL="${COBOL:-gcobol}"
-OUT="${OUT:-$(mktemp -d)}"; mkdir -p "$OUT"
+OUT="${OUT:-$(mktemp -d)}"
+mkdir -p "$OUT"
 BIN="$OUT/relay-hardened"
 FAIL=0
 
 echo "== build with -fcobol-exceptions=EC-ALL ($COBOL)"
-"$COBOL" -fcobol-exceptions=EC-ALL -o "$BIN" "$ROOT/src/relay.cbl" || { echo "build failed"; exit 2; }
+"$COBOL" -fcobol-exceptions=EC-ALL -o "$BIN" "$ROOT/src/relay.cbl" || {
+    echo "build failed"
+    exit 2
+}
 
 if [ -z "${SKIP_E2E:-}" ]; then
     echo "== end-to-end suite against hardened build"
@@ -23,23 +27,32 @@ if [ -z "${SKIP_E2E:-}" ]; then
     [ "${PIPESTATUS[0]}" -eq 0 ] || FAIL=1
 fi
 
-WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
-printf 'daniel aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nwife bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n' > "$WORK/relay.conf"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+printf 'daniel aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nwife bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n' >"$WORK/relay.conf"
 [ -f "$OUT/seed-relay.dat" ] && cp "$OUT/seed-relay.dat" "$WORK/relay.dat.seed"
 
 N=0
-replay() {   # file
+replay() { # file
     local f="$1" rc status exp
-    rm -f "$WORK/relay.dat"; [ -f "$WORK/relay.dat.seed" ] && cp "$WORK/relay.dat.seed" "$WORK/relay.dat"
-    ( cd "$WORK" && timeout 5 "$BIN" < "$f" > "$WORK/out" 2> "$WORK/err" ); rc=$?
-    N=$((N+1))
+    rm -f "$WORK/relay.dat"
+    [ -f "$WORK/relay.dat.seed" ] && cp "$WORK/relay.dat.seed" "$WORK/relay.dat"
+    (cd "$WORK" && timeout 5 "$BIN" <"$f" >"$WORK/out" 2>"$WORK/err")
+    rc=$?
+    N=$((N + 1))
     if [ "$rc" -ge 124 ]; then
-        echo "  FAIL rc=$rc (124=hang, >=128=signal) $f"; head -c 200 "$WORK/err"; FAIL=1; return
+        echo "  FAIL rc=$rc (124=hang, >=128=signal) $f"
+        head -c 200 "$WORK/err"
+        FAIL=1
+        return
     fi
     exp="${f%.http}.status"
     if [ -f "$exp" ]; then
         status="$(head -1 "$WORK/out" | cut -d' ' -f2)"
-        [ "$status" = "$(cat "$exp")" ] || { echo "  FAIL status $status != $(cat "$exp") $f"; FAIL=1; }
+        [ "$status" = "$(cat "$exp")" ] || {
+            echo "  FAIL status $status != $(cat "$exp") $f"
+            FAIL=1
+        }
     fi
 }
 
@@ -47,7 +60,7 @@ echo "== replay corpus and regressions"
 for d in "$ROOT/fuzz/corpus" "$ROOT/fuzz/regressions" "$@"; do
     [ -d "$d" ] || continue
     for f in "$d"/*; do
-        case "$f" in *.md|*.status|*/README.txt) continue ;; esac
+        case "$f" in *.md | *.status | */README.txt) continue ;; esac
         [ -f "$f" ] && replay "$f"
     done
 done

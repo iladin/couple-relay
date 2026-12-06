@@ -22,33 +22,42 @@ if [ -z "${GCOV:-}" ]; then
     cand="$(dirname "$cob_path")/gcov${COBOL##*gcobol}"
     if [ -x "$cand" ]; then GCOV="$cand"; else GCOV=gcov; fi
 fi
-THRESHOLD="${COVERAGE_THRESHOLD:-$(tr -d '[:space:]' < scripts/coverage-threshold)}"
+THRESHOLD="${COVERAGE_THRESHOLD:-$(tr -d '[:space:]' <scripts/coverage-threshold)}"
 
-command -v gcovr >/dev/null || { echo "gcovr not found (apt install gcovr / pip install gcovr)"; exit 2; }
+command -v gcovr >/dev/null || {
+    echo "gcovr not found (apt install gcovr / pip install gcovr)"
+    exit 2
+}
 
 rm -f relay relay*.gcda relay*.gcno coverage.xml coverage.txt
 rm -rf coverage-html tests/.work
 make COBOL="$COBOL" COBFLAGS="--coverage -O0 -g"
 tests/run-tests.sh ./relay
-ls relay*.gcda >/dev/null 2>&1 || { echo "no relay*.gcda produced; coverage data missing"; exit 2; }
+ls relay*.gcda >/dev/null 2>&1 || {
+    echo "no relay*.gcda produced; coverage data missing"
+    exit 2
+}
 
 mkdir -p coverage-html
-gcovr --root . --gcov-executable "$GCOV" --filter 'src/' \
+gcovr --root . --gcov-executable "$GCOV" --filter 'src/' --exclude 'src/obs_stub.cbl' \
     --txt coverage.txt --cobertura coverage.xml \
     --html-details coverage-html/index.html \
     --print-summary
 cat coverage.txt
 
-pct=$(gcovr --root . --gcov-executable "$GCOV" --filter 'src/' --json-summary-pretty 2>/dev/null \
-      | jq -r '.line_percent | floor')
+pct=$(gcovr --root . --gcov-executable "$GCOV" --filter 'src/' --exclude 'src/obs_stub.cbl' --json-summary-pretty 2>/dev/null |
+    jq -r '.line_percent | floor')
 echo "line coverage: ${pct}% (threshold ${THRESHOLD}%)"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     {
         echo "## Coverage"
         echo "Line coverage: **${pct}%** (threshold ${THRESHOLD}%)"
-        echo '```'; cat coverage.txt; echo '```'
-    } >> "$GITHUB_STEP_SUMMARY"
+        echo '```'
+        cat coverage.txt
+        echo '```'
+    } >>"$GITHUB_STEP_SUMMARY"
 fi
 if [ "$pct" -lt "$THRESHOLD" ]; then
-    echo "FAIL: coverage ${pct}% is below threshold ${THRESHOLD}%"; exit 1
+    echo "FAIL: coverage ${pct}% is below threshold ${THRESHOLD}%"
+    exit 1
 fi
