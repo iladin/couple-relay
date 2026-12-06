@@ -107,22 +107,37 @@ add_library(obs_core STATIC src/core.cpp)
 target_include_directories(obs_core PUBLIC include src)
 target_compile_options(obs_core PRIVATE -Wall -Wextra)
 
-# The shared library COBOL links against: SDKs are linked statically inside.
-add_library(obs SHARED src/obs.cpp src/backend_otel.cpp src/backend_sentry.cpp)
+# libobs.so: the library COBOL links against. Only the C API, allowlist and
+# trace-context logic live here; it has no SDK dependencies, so a process with
+# telemetry unconfigured pays nothing for protobuf/curl/OTel/Sentry.
+add_library(obs SHARED src/obs.cpp)
 target_include_directories(obs PUBLIC include PRIVATE src)
 target_compile_options(obs PRIVATE -Wall -Wextra)
 set_target_properties(obs PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
-target_link_libraries(obs PRIVATE obs_core)
-if(OBS_WITH_OTEL)
-  target_compile_definitions(obs PRIVATE OBS_HAVE_OTEL=1)
-  target_link_libraries(obs PRIVATE ${OBS_OTEL_TARGETS})
-endif()
-if(OBS_WITH_SENTRY)
-  target_compile_definitions(obs PRIVATE OBS_HAVE_SENTRY=1)
-  target_link_libraries(obs PRIVATE ${OBS_SENTRY_TARGET})
-endif()
+target_link_libraries(obs PRIVATE obs_core ${CMAKE_DL_LIBS})
 target_link_options(obs PRIVATE -Wl,--exclude-libs,ALL)
 target_compile_definitions(obs PRIVATE OBS_GIT_SHA="${OBS_GIT_SHA}")
+
+# libobs_backend.so: dlopen()ed by libobs.so only when telemetry is configured.
+add_library(obs_backend SHARED src/backend_otel.cpp src/backend_sentry.cpp src/backend_entry.cpp)
+target_include_directories(obs_backend PRIVATE src include)
+target_compile_options(obs_backend PRIVATE -Wall -Wextra)
+set_target_properties(obs_backend PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+  OUTPUT_NAME obs_backend)
+target_link_libraries(obs_backend PRIVATE obs_core)
+if(OBS_WITH_OTEL)
+  target_compile_definitions(obs_backend PRIVATE OBS_HAVE_OTEL=1)
+  target_link_libraries(obs_backend PRIVATE ${OBS_OTEL_TARGETS})
+endif()
+if(OBS_WITH_SENTRY)
+  target_compile_definitions(obs_backend PRIVATE OBS_HAVE_SENTRY=1)
+  target_link_libraries(obs_backend PRIVATE ${OBS_SENTRY_TARGET})
+endif()
+target_link_options(obs_backend PRIVATE -Wl,--exclude-libs,ALL)
+add_dependencies(obs obs_backend)
+
+install(TARGETS obs obs_backend LIBRARY DESTINATION lib)
+install(FILES include/obs.h DESTINATION include)
 
 if(OBS_BUILD_EXAMPLES)
   add_subdirectory(examples)   # sets OBS_COBOL_EXAMPLE when gcobol is found

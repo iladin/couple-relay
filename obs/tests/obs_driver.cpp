@@ -2,6 +2,7 @@
 // would. Scenario in argv[1]; traceparent in $DRV_TP.
 #include <cstdio>
 #include <cstdlib>
+#include <csignal>
 #include <cstring>
 
 #include "obs.h"
@@ -26,6 +27,10 @@ int main(int argc, char **argv) {
   obs_attr_int("relay.store.records", 17);
   obs_event("scan.done");
   obs_span_end();
+  if (!std::strcmp(sc, "crash")) {
+    obs_event("about.to.crash");
+    std::raise(SIGSEGV);
+  }
   if (!std::strcmp(sc, "error")) {
     const char *m = "write failed for /mcp/tok3nSECRET9876/x errno=28";
     obs_error("store.append_failed", m, (int)std::strlen(m));

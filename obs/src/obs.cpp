@@ -2,6 +2,8 @@
 // that with no telemetry configured the shim costs a few nanoseconds.
 #include "obs.h"
 
+#include <dlfcn.h>
+
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
@@ -23,6 +25,34 @@ std::atomic<long> g_dropped{0};
 std::string g_trace, g_span;  // current ids (used when OTel is off)
 int g_depth = 0;              // open child spans
 bool g_in_request = false;
+
+const Backend *B = nullptr;
+
+// Address inside THIS library for dladdr(). (&obs_init would not do: a
+// non-PIE executable that calls obs_init gets a canonical PLT address for it
+// and dladdr then names the executable, which is what gcobol produces.)
+void anchor() {}
+
+// Load libobs_backend.so from next to libobs.so (or $OBS_BACKEND_LIB).
+const Backend *load_backend() {
+  std::string path;
+  if (const char *o = std::getenv("OBS_BACKEND_LIB")) path = o;
+  else {
+    Dl_info info;
+    if (dladdr(reinterpret_cast<void *>(&anchor), &info) && info.dli_fname) {
+      std::string me = info.dli_fname;
+      size_t slash = me.rfind('/');
+      path = (slash == std::string::npos ? std::string(".") : me.substr(0, slash)) + "/libobs_backend.so";
+    } else {
+      path = "libobs_backend.so";
+    }
+  }
+  void *h = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+  if (!h) h = dlopen("libobs_backend.so", RTLD_NOW | RTLD_LOCAL);
+  if (!h) return nullptr;
+  auto entry = reinterpret_cast<const Backend *(*)(int)>(dlsym(h, "obs_backend_entry"));
+  return entry ? entry(kBackendAbi) : nullptr;
+}
 
 const char *env(const char *k) {
   const char *v = std::getenv(k);
@@ -52,6 +82,8 @@ int obs_init(void) {
   if (file) c.otlp_file = file;
   if (dsn) c.sentry_dsn = dsn;
   if (!c.otel_on() && !c.sentry_on()) return 0;
+  B = load_backend();
+  if (!B) return 0;  // backend library missing: stay disabled
 
   if (const char *v = env("OTEL_SERVICE_NAME")) c.service_name = v;
   if (const char *v = env("OTEL_RESOURCE_ATTRIBUTES")) c.resource_attrs = v;
@@ -66,8 +98,8 @@ int obs_init(void) {
   if (const char *v = env("SENTRY_ENVIRONMENT")) c.environment = v;
   if (const char *v = env("OBS_SENTRY_DB")) c.sentry_db = v;
 
-  g_otel = c.otel_on() && otel_init(c);
-  g_sentry = c.sentry_on() && sn_init(c);
+  g_otel = c.otel_on() && B->otel_init(c);
+  g_sentry = c.sentry_on() && B->sn_init(c);
   g_on = (g_otel || g_sentry) ? 1 : 0;
   return 0;
 }
@@ -78,14 +110,14 @@ int obs_request_begin(const char *traceparent, int len) {
   g_in_request = true;
   g_depth = 0;
   if (g_otel) {
-    otel_request_begin(tp);
-    if (!otel_ids(g_trace, g_span)) { g_trace.clear(); g_span.clear(); }
+    B->otel_request_begin(tp);
+    if (!B->otel_ids(g_trace, g_span)) { g_trace.clear(); g_span.clear(); }
   }
   if (g_trace.empty()) {
     g_trace = tp.valid ? std::string(tp.trace_id) : random_hex(16);
     g_span = random_hex(8);
   }
-  if (g_sentry) sn_set_trace(g_trace, g_span);
+  if (g_sentry) B->sn_set_trace(g_trace, g_span);
   return 0;
 }
 
@@ -94,8 +126,8 @@ int obs_attr_str(const char *key, const char *val, int len) {
   std::string k = name_from(key);
   if (!key_allowed(k)) { g_dropped.fetch_add(1, std::memory_order_relaxed); return 0; }
   std::string v = scrub_string(value_from(val, len), 256);
-  if (g_otel) otel_attr_str(k, v);
-  if (g_sentry) sn_tag(k, v);
+  if (g_otel) B->otel_attr_str(k, v);
+  if (g_sentry) B->sn_tag(k, v);
   return 0;
 }
 
@@ -103,8 +135,8 @@ int obs_attr_int(const char *key, long long val) {
   if (!g_on) return 0;
   std::string k = name_from(key);
   if (!key_allowed(k)) { g_dropped.fetch_add(1, std::memory_order_relaxed); return 0; }
-  if (g_otel) otel_attr_int(k, val);
-  if (g_sentry) sn_tag(k, std::to_string(val));
+  if (g_otel) B->otel_attr_int(k, val);
+  if (g_sentry) B->sn_tag(k, std::to_string(val));
   return 0;
 }
 
@@ -112,23 +144,23 @@ int obs_span_begin(const char *name) {
   if (!g_on) return 0;
   std::string n = scrub_string(name_from(name), 128);
   ++g_depth;
-  if (g_otel) otel_span_begin(n);
-  if (g_sentry) sn_crumb("span:" + n);
+  if (g_otel) B->otel_span_begin(n);
+  if (g_sentry) B->sn_crumb("span:" + n);
   return 0;
 }
 
 int obs_span_end(void) {
   if (!g_on || g_depth <= 0) return 0;
   --g_depth;
-  if (g_otel) otel_span_end();
+  if (g_otel) B->otel_span_end();
   return 0;
 }
 
 int obs_event(const char *name) {
   if (!g_on) return 0;
   std::string n = scrub_string(name_from(name), 128);
-  if (g_otel) otel_event(n);
-  if (g_sentry) sn_crumb(n);
+  if (g_otel) B->otel_event(n);
+  if (g_sentry) B->sn_crumb(n);
   return 0;
 }
 
@@ -136,15 +168,15 @@ int obs_error(const char *code, const char *message, int len) {
   if (!g_on) return 0;
   std::string c = scrub_string(name_from(code, 64), 64);
   std::string m = scrub_string(value_from(message, len, 512), 512);
-  if (g_otel) otel_error(c, m);
-  if (g_sentry) sn_capture(c, m);
+  if (g_otel) B->otel_error(c, m);
+  if (g_sentry) B->sn_capture(c, m);
   return 0;
 }
 
 int obs_request_end(int http_status, int is_error) {
   if (!g_on) return 0;
-  while (g_depth > 0) { --g_depth; if (g_otel) otel_span_end(); }
-  if (g_otel) otel_request_end(http_status, is_error != 0);
+  while (g_depth > 0) { --g_depth; if (g_otel) B->otel_span_end(); }
+  if (g_otel) B->otel_request_end(http_status, is_error != 0);
   g_in_request = false;
   return 0;
 }
@@ -152,8 +184,8 @@ int obs_request_end(int http_status, int is_error) {
 int obs_shutdown(void) {
   if (!g_on) return 0;
   if (g_in_request) obs_request_end(0, 0);
-  if (g_otel) otel_shutdown();
-  if (g_sentry) sn_shutdown();
+  if (g_otel) B->otel_shutdown();
+  if (g_sentry) B->sn_shutdown();
   g_on = 0; g_otel = g_sentry = false;
   return 0;
 }

@@ -50,4 +50,34 @@ void sn_shutdown();
 sentry_value_t sn_scrub_event(sentry_value_t event);
 #endif
 
+// ---- Backend table ---------------------------------------------------------
+// libobs.so (front: C API, allowlist, no SDK dependencies, ~no startup cost)
+// dlopen()s libobs_backend.so (OTel + Sentry + protobuf + curl) only when
+// telemetry is configured. The backend exports obs_backend_entry().
+struct Backend {
+  bool (*otel_init)(const Config &);
+  void (*otel_request_begin)(const TraceParent &);
+  void (*otel_attr_str)(const std::string &, const std::string &);
+  void (*otel_attr_int)(const std::string &, long long);
+  void (*otel_span_begin)(const std::string &);
+  void (*otel_span_end)();
+  void (*otel_event)(const std::string &);
+  void (*otel_error)(const std::string &, const std::string &);
+  void (*otel_request_end)(int, bool);
+  bool (*otel_ids)(std::string &, std::string &);
+  void (*otel_shutdown)();
+  bool (*sn_init)(const Config &);
+  void (*sn_set_trace)(const std::string &, const std::string &);
+  void (*sn_tag)(const std::string &, const std::string &);
+  void (*sn_crumb)(const std::string &);
+  void (*sn_capture)(const std::string &, const std::string &);
+  void (*sn_shutdown)();
+};
+constexpr int kBackendAbi = 1;
+
 }  // namespace obs
+
+extern "C" {
+// Exported by libobs_backend.so; returns NULL if abi does not match.
+const obs::Backend *obs_backend_entry(int abi);
+}

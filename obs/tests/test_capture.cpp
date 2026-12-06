@@ -209,6 +209,24 @@ TEST(Capture, SentryEventArrivesScrubbedAndCorrelated) {
   expect_private(o);
 }
 
+TEST(Capture, CrashHandlerRecordsAndSendsCrashEvent) {
+  Server srv;
+  Env e{{"SENTRY_DSN", "http://abcdef0123456789@127.0.0.1:" + std::to_string(srv.port) + "/1"},
+        {"DRV_TP", kTP}, {"OBS_SENTRY_DB", srv.dir.string() + "/db"}};
+  Result r = run(DRIVER_PATH, {"crash"}, e);
+  EXPECT_NE(r.status, 0) << "driver should die from SIGSEGV";
+  // inproc writes the crash envelope and either sends it at once or on the next start.
+  if (srv.count(".sentry") == 0) {
+    Result r2 = run(DRIVER_PATH, {"basic"}, e);
+    ASSERT_EQ(r2.status, 0) << r2.err;
+  }
+  ASSERT_GE(srv.count(".sentry"), 1);
+  std::string s = srv.all(".sentry");
+  EXPECT_NE(s.find("SIGSEGV"), std::string::npos) << s;
+  EXPECT_NE(s.find(kTrace), std::string::npos) << "crash must carry trace id\n" << s;
+  expect_private(s);
+}
+
 TEST(Capture, NothingConfiguredSendsNothing) {
   Server srv;
   Result r = run(DRIVER_PATH, {"error"}, {});
