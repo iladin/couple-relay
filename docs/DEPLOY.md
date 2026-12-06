@@ -26,6 +26,15 @@ sudo systemctl daemon-reload && sudo systemctl enable --now couple-relay
 
 Generate each token with `openssl rand -hex 24`.
 
+To reject browser-originated requests from other sites (DNS rebinding), also add your public hostname to `relay.conf`:
+
+```
+allow-host relay.example.com
+allow-host localhost
+```
+
+With any `allow-host` set, requests whose `Host` header is not on the list get `403`, and so does any request whose `Origin` is not on the list (or whose hostname is not an allowed host). ChatGPT and Claude send no `Origin`, so they are unaffected. Details are in `relay.conf.example`.
+
 Check it's up:
 
 ```sh

@@ -190,6 +190,56 @@ daniel $TA
 wife $TB"
 expect_eq "comments and blank lines skipped" "$(status POST /mcp/$TA '{"jsonrpc":"2.0","id":1,"method":"ping"}')" 200
 
+echo "[host/origin validation]"
+PING='{"jsonrpc":"2.0","id":1,"method":"ping"}'
+hstatus() {        # $1 path, remaining args are extra curl args -> http status
+    local path="$1"; shift
+    curl -sS -o /dev/null -w '%{http_code}' -X POST "$URL$path" --data-binary "$PING" "$@"
+}
+start_server "$CONF"
+expect_eq "no Origin header accepted"            "$(hstatus /mcp/$TA)" 200
+expect_eq "any Host accepted when no allow-host" "$(hstatus /mcp/$TA -H 'Host: whatever.example')" 200
+expect_eq "any Origin rejected when no allow-origin" "$(hstatus /mcp/$TA -H 'Origin: http://evil.example.com')" 403
+expect_eq "Origin null rejected"                 "$(hstatus /mcp/$TA -H 'Origin: null')" 403
+R=$(curl -sS -X POST "$URL/mcp/$TA" -H 'Origin: http://evil.example.com' --data-binary "$PING")
+expect_jq "403 body is JSON error"               "$R" '.error == "403 Forbidden"'
+expect_eq "unknown token still 404 before 403"   "$(hstatus /mcp/nope -H 'Origin: http://evil.example.com')" 404
+
+start_server "daniel $TA
+wife $TB
+allow-origin https://relay.example.com
+allow-origin http://localhost:3000
+allow-host relay.example.com
+allow-host localhost
+allow-host 127.0.0.1"
+expect_eq "allowed Origin accepted"              "$(hstatus /mcp/$TA -H 'Origin: https://relay.example.com' -H 'Host: relay.example.com')" 200
+expect_eq "Origin match ignores case"            "$(hstatus /mcp/$TA -H 'Origin: HTTPS://Relay.Example.COM' -H 'Host: relay.example.com')" 200
+expect_eq "second allow-origin entry works"      "$(hstatus /mcp/$TA -H 'Origin: http://localhost:3000' -H 'Host: localhost')" 200
+expect_eq "other Origin rejected"                "$(hstatus /mcp/$TA -H 'Origin: https://evil.example.com' -H 'Host: relay.example.com')" 403
+expect_eq "Origin prefix is not a match"         "$(hstatus /mcp/$TA -H 'Origin: https://relay.example.com.evil.net' -H 'Host: relay.example.com')" 403
+expect_eq "allowed Host with port accepted"      "$(hstatus /mcp/$TA -H 'Host: relay.example.com:443')" 200
+expect_eq "Host match ignores case"              "$(hstatus /mcp/$TA -H 'Host: RELAY.example.com')" 200
+expect_eq "localhost Host with port accepted"    "$(hstatus /mcp/$TA -H 'Host: localhost:8787')" 200
+expect_eq "foreign Host rejected"                "$(hstatus /mcp/$TA -H 'Host: evil.example.com')" 403
+expect_eq "Host suffix is not a match"           "$(hstatus /mcp/$TA -H 'Host: relay.example.com.evil.net')" 403
+expect_eq "missing Host rejected"                "$(hstatus /mcp/$TA -H 'Host:')" 403
+expect_eq "both users still work with directives" "$(hstatus /mcp/$TB -H 'Host: localhost')" 200
+start_server "daniel $TA
+wife $TB
+allow-host localhost
+allow-host 127.0.0.1
+allow-host [::1]"
+expect_eq "Origin on allow-host accepted, any port" "$(hstatus /mcp/$TA -H 'Origin: http://localhost:51234' -H 'Host: localhost:51234')" 200
+expect_eq "Origin on allow-host accepted, https"    "$(hstatus /mcp/$TA -H 'Origin: https://127.0.0.1' -H 'Host: 127.0.0.1')" 200
+expect_eq "IPv6 Origin and Host accepted"           "$(hstatus /mcp/$TA -H 'Origin: http://[::1]:8787' -H 'Host: [::1]:8787')" 200
+expect_eq "Origin host not on list rejected"        "$(hstatus /mcp/$TA -H 'Origin: http://evil.example.com:51234' -H 'Host: localhost')" 403
+expect_eq "Origin with allowed host as userinfo rejected" "$(hstatus /mcp/$TA -H 'Origin: http://localhost@evil.example.com' -H 'Host: localhost')" 403
+start_server "daniel $TA
+wife $TB
+allow-origin https://a-very-long-origin-name-that-exceeds-twenty-four-characters.example.com"
+expect_eq "long allow-origin line is not a user"  "$(hstatus /mcp/a-very-long-origin-name-that-exceeds-twenty-four-characters.example.com)" 404
+expect_eq "users unaffected by long directive"   "$(hstatus /mcp/$TA)" 200
+
 echo
 echo "passed: $PASS  failed: $FAIL"
 [ "$FAIL" -eq 0 ]

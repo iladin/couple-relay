@@ -63,6 +63,26 @@ WORKING-STORAGE SECTION.
 01 WS-EXPECT                   PIC X(512).
 01 WS-MIN-TOKEN                PIC 9(4) VALUE 24.
 
+*> ---------------- Host / Origin validation (DNS rebinding) ----------------
+*> allow-host / allow-origin lines in relay.conf; entries are lower-case.
+01 WS-NHOSTS                   PIC 9 VALUE 0.
+01 WS-ALLOW-HOSTS.
+   05 WS-ALLOW-HOST            PIC X(128) OCCURS 4 TIMES.
+01 WS-NORIGINS                 PIC 9 VALUE 0.
+01 WS-ALLOW-ORIGINS.
+   05 WS-ALLOW-ORIGIN          PIC X(128) OCCURS 4 TIMES.
+01 WS-HOST                     PIC X(128) VALUE SPACES.
+01 WS-ORIGIN                   PIC X(128) VALUE SPACES.
+01 WS-HVAL                     PIC X(128).
+01 WS-HVAL2                    PIC X(128).
+01 WS-HPOS                     PIC 9(5).
+01 WS-HLEN                     PIC 9(5).
+01 WS-FORBIDDEN                PIC X.
+01 WS-HIT                      PIC X.
+01 WS-OSCHEME                  PIC X(128).
+01 WS-OREST                    PIC X(128).
+01 WS-OHOST                    PIC X(128).
+
 *> ---------------- raw I/O via libc read/write ----------------
 01 WS-FD-IN                    PIC S9(9)  COMP-5 VALUE 0.
 01 WS-FD-OUT                   PIC S9(9)  COMP-5 VALUE 1.
@@ -172,7 +192,8 @@ MAIN-PARA.
     STOP RUN.
 
 *> ===================================================================
-*> configuration: relay.conf, two lines "<name> <token>"
+*> configuration: relay.conf: two lines "<name> <token>", plus optional
+*> "allow-host <host>" and "allow-origin <origin>" lines (max 4 each)
 *> ===================================================================
 LOAD-CONF.
     MOVE 0 TO WS-NCONF
@@ -197,12 +218,25 @@ PARSE-CONF-LINE.
         MOVE 0 TO WS-TOK-LEN
         INSPECT WS-CF-TOKEN TALLYING WS-TOK-LEN
             FOR CHARACTERS BEFORE INITIAL SPACE
-        IF WS-NCONF < 2 AND WS-CF-NAME NOT = SPACES
-           AND WS-TOK-LEN >= WS-MIN-TOKEN AND WS-TOK-LEN <= 128
-            ADD 1 TO WS-NCONF
-            MOVE WS-CF-NAME  TO WS-NAME(WS-NCONF)
-            MOVE WS-CF-TOKEN TO WS-TOKEN(WS-NCONF)
-        END-IF
+        EVALUATE TRUE
+            WHEN WS-CF-NAME = "allow-host"
+                IF WS-NHOSTS < 4 AND WS-TOK-LEN > 0 AND WS-TOK-LEN <= 128
+                    ADD 1 TO WS-NHOSTS
+                    MOVE FUNCTION LOWER-CASE(WS-CF-TOKEN(1:WS-TOK-LEN))
+                        TO WS-ALLOW-HOST(WS-NHOSTS)
+                END-IF
+            WHEN WS-CF-NAME = "allow-origin"
+                IF WS-NORIGINS < 4 AND WS-TOK-LEN > 0 AND WS-TOK-LEN <= 128
+                    ADD 1 TO WS-NORIGINS
+                    MOVE FUNCTION LOWER-CASE(WS-CF-TOKEN(1:WS-TOK-LEN))
+                        TO WS-ALLOW-ORIGIN(WS-NORIGINS)
+                END-IF
+            WHEN WS-NCONF < 2 AND WS-CF-NAME NOT = SPACES
+                 AND WS-TOK-LEN >= WS-MIN-TOKEN AND WS-TOK-LEN <= 128
+                ADD 1 TO WS-NCONF
+                MOVE WS-CF-NAME  TO WS-NAME(WS-NCONF)
+                MOVE WS-CF-TOKEN TO WS-TOKEN(WS-NCONF)
+        END-EVALUATE
     END-IF.
 
 *> ===================================================================
@@ -240,6 +274,9 @@ READ-REQUEST.
             IF WS-HDR-UP = "CONTENT-LENGTH"
                 COMPUTE WS-CLEN = FUNCTION NUMVAL(WS-HDR-VAL)
             END-IF
+            IF WS-HDR-UP = "HOST" OR WS-HDR-UP = "ORIGIN"
+                PERFORM CAPTURE-HDR-VALUE
+            END-IF
         END-IF
     END-PERFORM
     MOVE SPACES TO WS-BODY
@@ -253,6 +290,99 @@ READ-REQUEST.
         END-CALL
     END-IF.
 
+*> Whole header value (everything after the first colon), lower-cased and
+*> trimmed, into WS-HOST (port stripped) or WS-ORIGIN. Values longer than
+*> 128 bytes are truncated and so never match an allow-list entry.
+CAPTURE-HDR-VALUE.
+    MOVE 0 TO WS-HPOS
+    INSPECT WS-LINE TALLYING WS-HPOS
+        FOR CHARACTERS BEFORE INITIAL ":"
+    ADD 2 TO WS-HPOS
+    MOVE SPACES TO WS-HVAL WS-HVAL2
+    IF WS-HPOS <= WS-LINE-LEN
+        COMPUTE WS-HLEN = WS-LINE-LEN - WS-HPOS + 1
+        IF WS-HLEN > 128
+            MOVE 128 TO WS-HLEN
+        END-IF
+        MOVE FUNCTION LOWER-CASE(WS-LINE(WS-HPOS:WS-HLEN)) TO WS-HVAL
+        MOVE FUNCTION TRIM(WS-HVAL) TO WS-HVAL2
+    END-IF
+    IF WS-HDR-UP = "ORIGIN"
+        MOVE WS-HVAL2 TO WS-ORIGIN
+    ELSE
+        MOVE SPACES TO WS-HOST
+        IF WS-HVAL2(1:1) = "["
+            *> bracketed IPv6 literal: keep through the closing bracket
+            MOVE 0 TO WS-HLEN
+            INSPECT WS-HVAL2 TALLYING WS-HLEN
+                FOR CHARACTERS BEFORE INITIAL "]"
+            ADD 1 TO WS-HLEN
+            IF WS-HLEN <= 128
+                MOVE WS-HVAL2(1:WS-HLEN) TO WS-HOST
+            END-IF
+        ELSE
+            UNSTRING WS-HVAL2 DELIMITED BY ":" INTO WS-HOST
+            END-UNSTRING
+        END-IF
+    END-IF.
+
+*> WS-FORBIDDEN = Y when the request carries an Origin that is not allowed
+*> (exact allow-origin match, or hostname on the allow-host list; no Origin
+*> header is fine: non-browser clients send none), or when an
+*> allow-host list is configured and the Host header is not on it.
+CHECK-HOST-ORIGIN.
+    MOVE "N" TO WS-FORBIDDEN
+    IF WS-ORIGIN NOT = SPACES
+        MOVE "N" TO WS-HIT
+        PERFORM VARYING WS-K FROM 1 BY 1 UNTIL WS-K > WS-NORIGINS
+            IF WS-ORIGIN = WS-ALLOW-ORIGIN(WS-K)
+                MOVE "Y" TO WS-HIT
+            END-IF
+        END-PERFORM
+        *> also accept an Origin whose hostname is on the allow-host list
+        *> (any scheme or port): the host is what DNS rebinding forges
+        IF WS-HIT NOT = "Y" AND WS-NHOSTS > 0
+            MOVE SPACES TO WS-OSCHEME WS-OREST WS-OHOST
+            UNSTRING WS-ORIGIN DELIMITED BY "://"
+                INTO WS-OSCHEME WS-OREST
+            END-UNSTRING
+            IF WS-OREST(1:1) = "["
+                MOVE 0 TO WS-HLEN
+                INSPECT WS-OREST TALLYING WS-HLEN
+                    FOR CHARACTERS BEFORE INITIAL "]"
+                ADD 1 TO WS-HLEN
+                IF WS-HLEN <= 128
+                    MOVE WS-OREST(1:WS-HLEN) TO WS-OHOST
+                END-IF
+            ELSE
+                UNSTRING WS-OREST DELIMITED BY ":" OR "/"
+                    INTO WS-OHOST
+                END-UNSTRING
+            END-IF
+            IF WS-OHOST NOT = SPACES
+                PERFORM VARYING WS-K FROM 1 BY 1 UNTIL WS-K > WS-NHOSTS
+                    IF WS-OHOST = WS-ALLOW-HOST(WS-K)
+                        MOVE "Y" TO WS-HIT
+                    END-IF
+                END-PERFORM
+            END-IF
+        END-IF
+        IF WS-HIT NOT = "Y"
+            MOVE "Y" TO WS-FORBIDDEN
+        END-IF
+    END-IF
+    IF WS-NHOSTS > 0
+        MOVE "N" TO WS-HIT
+        PERFORM VARYING WS-K FROM 1 BY 1 UNTIL WS-K > WS-NHOSTS
+            IF WS-HOST NOT = SPACES AND WS-HOST = WS-ALLOW-HOST(WS-K)
+                MOVE "Y" TO WS-HIT
+            END-IF
+        END-PERFORM
+        IF WS-HIT NOT = "Y"
+            MOVE "Y" TO WS-FORBIDDEN
+        END-IF
+    END-IF.
+
 *> ===================================================================
 *> HTTP routing
 *> ===================================================================
@@ -261,9 +391,14 @@ HANDLE-HTTP.
     UNSTRING WS-HTTP-PATH DELIMITED BY "?" INTO WS-PATH-ONLY
     END-UNSTRING
     PERFORM IDENTIFY-CALLER
+    PERFORM CHECK-HOST-ORIGIN
     EVALUATE TRUE
         WHEN WS-ME = SPACES
             MOVE "404 Not Found" TO WS-STATUS
+            PERFORM SET-PLAIN-ERROR-BODY
+            PERFORM SEND-RESPONSE
+        WHEN WS-FORBIDDEN = "Y"
+            MOVE "403 Forbidden" TO WS-STATUS
             PERFORM SET-PLAIN-ERROR-BODY
             PERFORM SEND-RESPONSE
         WHEN WS-HTTP-METHOD = "POST"

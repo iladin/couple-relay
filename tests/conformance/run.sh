@@ -38,7 +38,7 @@ trap cleanup EXIT
 
 mkdir -p "$WORK"
 cp "$RELAY_BIN" "$WORK/relay"
-printf 'daniel %s\nwife %s\n' "$TA" "$TB" > "$WORK/relay.conf"
+printf 'daniel %s\nwife %s\nallow-host localhost\nallow-host 127.0.0.1\n' "$TA" "$TB" > "$WORK/relay.conf"
 PORT=$(( 20000 + RANDOM % 20000 ))
 ( cd "$WORK" && exec socat -T 10 TCP-LISTEN:"$PORT",bind=127.0.0.1,reuseaddr,fork \
       EXEC:"flock relay.lock ./relay" 2>/dev/null ) &

@@ -1,4 +1,3 @@
 # Scenarios in the run list that are expected to FAIL today.
 # One scenario name per line; text after the name is a comment.
 # An entry that starts passing is reported as an unexpected pass: delete it.
-dns-rebinding-protection   # no Host/Origin validation; see FINDINGS.md #1

@@ -1,12 +1,12 @@
 # Conformance findings
 
-Real protocol gaps found by the official suite (`@modelcontextprotocol/conformance` 0.1.16). Not fixed here; `src/relay.cbl` belongs to another track.
+Real protocol gaps found by the official suite (`@modelcontextprotocol/conformance` 0.1.16). 
 
-## 1. No Host/Origin validation (scenario `dns-rebinding-protection`)
+## 1. No Host/Origin validation (scenario `dns-rebinding-protection`): FIXED
 
-- **Expected:** a request with a non-localhost `Host` or `Origin` header (for example `Host: evil.example.com`, `Origin: http://evil.example.com`) is rejected with HTTP 4xx. The MCP Streamable HTTP transport says servers MUST validate the `Origin` header to prevent DNS rebinding.
-- **Actual:** HTTP 200 with a normal JSON-RPC response (`Expected HTTP 4xx for invalid Host/Origin headers, got 200`). The second check of the scenario (valid localhost headers accepted) passes.
-- **Suggested fix (COBOL terms):** in the header-scanning loop of the HTTP request parser, capture the `Origin:` value into a new `WS-ORIGIN` field. After the request line and headers are parsed and before dispatch, if `WS-ORIGIN` is non-blank and not in the allow-list, build the existing 403 response paragraph and exit. Make the allow-list configurable in `relay.conf` (for example an `allow-origin <value>` line) so the public deployment behind a reverse proxy can list its own origin; default to accepting an absent `Origin` (non-browser clients send none). Do not hard-code a `Host` check for localhost, because the production Host is the public name. When fixed, remove `dns-rebinding-protection` from `expected-failures.txt`; the scenario's Host-header probe may then need `allow-host` support too.
+- **Was:** a request with a foreign `Host` or `Origin` header got HTTP 200. The MCP Streamable HTTP transport says servers MUST validate `Origin` to prevent DNS rebinding.
+- **Fix:** `relay.conf` accepts `allow-host` and `allow-origin` lines (see `relay.conf.example`). An `Origin` that is not allowed gets `403`; an `Origin` is allowed on an exact `allow-origin` match or when its hostname is on the `allow-host` list; if any `allow-host` is configured, the `Host` header must be on the list. Requests with no `Origin` are always accepted, so ChatGPT and Claude connectors are unaffected. The suite runs with `allow-host localhost` and `127.0.0.1`.
+- **Tests:** 25 checks in `tests/run-tests.sh` under "host/origin validation".
 
 ## Not findings (looked at, behave correctly)
 

@@ -4,3 +4,15 @@
 # The URL for each assistant is https://<host>/mcp/<token>
 daniel REPLACE_ME_WITH_OUTPUT_OF_openssl_rand_hex_24
 wife   REPLACE_ME_WITH_OUTPUT_OF_openssl_rand_hex_24
+
+# Optional browser-origin protection (MCP spec: servers MUST validate Origin
+# to prevent DNS rebinding). Up to 4 of each, case-insensitive.
+#   allow-host <host>      accepted Host header values (port ignored). If any
+#                          are listed, every request's Host must be on the list.
+#                          Put your public name here, e.g. relay.example.com
+#   allow-origin <origin>  accepted Origin values, exact match
+# An Origin is also accepted when its hostname is on the allow-host list.
+# Requests with no Origin header (ChatGPT, Claude, curl) are always fine.
+# A request with an Origin that is not allowed gets 403.
+#allow-host relay.example.com
+#allow-host localhost
