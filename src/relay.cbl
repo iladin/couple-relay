@@ -66,17 +66,13 @@ WORKING-STORAGE SECTION.
 *> ---------------- raw I/O via libc read/write ----------------
 01 WS-FD-IN                    PIC S9(9)  COMP-5 VALUE 0.
 01 WS-FD-OUT                   PIC S9(9)  COMP-5 VALUE 1.
-01 WS-N                        PIC S9(18) COMP-5.
-01 WS-RC                       PIC S9(18) COMP-5.
-01 WS-CH                       PIC X.
+01 WS-IO-OP                    PIC X.
 01 WS-CH2                      PIC X.
 01 WS-IN-EOF                   PIC X VALUE "N".
-01 WS-CRLF                     PIC XX VALUE X"0D0A".
 
 *> ---------------- HTTP request ----------------
 01 WS-LINE                     PIC X(8192).
-01 WS-LINE-LEN                 PIC 9(5).
-01 WS-LINE-DONE                PIC X.
+01 WS-LINE-LEN                 PIC S9(9) COMP-5.
 01 WS-HDRS-DONE                PIC X.
 01 WS-HDR-N                    PIC 9(4) VALUE 0.
 01 WS-HTTP-METHOD              PIC X(16).
@@ -160,12 +156,9 @@ WORKING-STORAGE SECTION.
 01 WS-SC-LEN                   PIC 9(7).
 01 WS-OUT                      PIC X(320000).
 01 WS-OP                       PIC 9(7).
-01 WS-OUT-LEN                  PIC 9(7) VALUE 0.
+01 WS-OUT-LEN                  PIC S9(9) COMP-5 VALUE 0.
 01 WS-RESP                     PIC X(320600).
-01 WS-RP                       PIC 9(7).
-01 WS-RESP-LEN                 PIC 9(7).
-01 WS-WP                       PIC 9(7).
-01 WS-CHUNK                    PIC X(4096).
+01 WS-RESP-LEN                 PIC S9(9) COMP-5.
 01 WS-STATUS                   PIC X(40).
 01 WS-EXTRA-HDR                PIC X(100).
 01 WS-NUM                      PIC S9(9) COMP-5.
@@ -215,37 +208,13 @@ PARSE-CONF-LINE.
 *> ===================================================================
 *> HTTP request reading
 *> ===================================================================
-READ-BYTE.
-    MOVE 1 TO WS-N
-    CALL "read" USING BY VALUE WS-FD-IN
-                      BY REFERENCE WS-CH
-                      BY VALUE WS-N
-                RETURNING WS-RC
-    END-CALL.
-
+*> line reader lives in httpio (op "L"): WS-LINE / WS-LINE-LEN / WS-IN-EOF
 READ-LINE.
-    MOVE SPACES TO WS-LINE
-    MOVE 0 TO WS-LINE-LEN
-    MOVE "N" TO WS-LINE-DONE
-    PERFORM UNTIL WS-LINE-DONE = "Y"
-        PERFORM READ-BYTE
-        IF WS-RC NOT = 1
-            MOVE "Y" TO WS-LINE-DONE
-            MOVE "Y" TO WS-IN-EOF
-        ELSE
-            EVALUATE WS-CH
-                WHEN X"0A"
-                    MOVE "Y" TO WS-LINE-DONE
-                WHEN X"0D"
-                    CONTINUE
-                WHEN OTHER
-                    IF WS-LINE-LEN < 8192
-                        ADD 1 TO WS-LINE-LEN
-                        MOVE WS-CH TO WS-LINE(WS-LINE-LEN:1)
-                    END-IF
-            END-EVALUATE
-        END-IF
-    END-PERFORM.
+    MOVE "L" TO WS-IO-OP
+    CALL "httpio" USING WS-IO-OP WS-FD-IN WS-STATUS WS-EXTRA-HDR
+                        WS-LINE WS-LINE-LEN WS-RESP WS-RESP-LEN
+                        WS-IN-EOF
+    END-CALL.
 
 READ-REQUEST.
     PERFORM READ-LINE
@@ -276,16 +245,12 @@ READ-REQUEST.
     MOVE SPACES TO WS-BODY
     MOVE 0 TO WS-BODY-LEN
     IF WS-CLEN > 0 AND WS-CLEN <= WS-MAX-BODY
-        PERFORM VARYING WS-I FROM 1 BY 1
-                UNTIL WS-I > WS-CLEN OR WS-IN-EOF = "Y"
-            PERFORM READ-BYTE
-            IF WS-RC = 1
-                MOVE WS-CH TO WS-BODY(WS-I:1)
-                MOVE WS-I TO WS-BODY-LEN
-            ELSE
-                MOVE "Y" TO WS-IN-EOF
-            END-IF
-        END-PERFORM
+        MOVE "B" TO WS-IO-OP
+        MOVE WS-CLEN TO WS-LINE-LEN
+        CALL "httpio" USING WS-IO-OP WS-FD-IN WS-STATUS WS-EXTRA-HDR
+                            WS-BODY WS-LINE-LEN WS-RESP WS-BODY-LEN
+                            WS-IN-EOF
+        END-CALL
     END-IF.
 
 *> ===================================================================
@@ -335,13 +300,11 @@ IDENTIFY-CALLER.
     END-IF.
 
 SET-PLAIN-ERROR-BODY.
-    MOVE 1 TO WS-OP
-    STRING '{"error":"' DELIMITED BY SIZE
-           WS-STATUS DELIMITED BY "  "
-           '"}' DELIMITED BY SIZE
-           INTO WS-OUT WITH POINTER WS-OP
-    END-STRING
-    COMPUTE WS-OUT-LEN = WS-OP - 1.
+    MOVE "E" TO WS-IO-OP
+    CALL "httpio" USING WS-IO-OP WS-FD-OUT WS-STATUS WS-EXTRA-HDR
+                        WS-OUT WS-OUT-LEN WS-RESP WS-RESP-LEN
+                        WS-IN-EOF
+    END-CALL.
 
 *> ===================================================================
 *> JSON-RPC dispatch
@@ -1014,52 +977,13 @@ FIND-KEY.
 *> HTTP response
 *> ===================================================================
 SEND-RESPONSE.
-    MOVE WS-OUT-LEN TO WS-NUM
-    PERFORM NUM-TO-TXT
-    MOVE 1 TO WS-RP
-    STRING "HTTP/1.1 " DELIMITED BY SIZE
-           WS-STATUS DELIMITED BY "  "
-           WS-CRLF DELIMITED BY SIZE
-           "Content-Type: application/json" DELIMITED BY SIZE
-           WS-CRLF DELIMITED BY SIZE
-           "Content-Length: " DELIMITED BY SIZE
-           WS-NUM-TXT DELIMITED BY SPACE
-           WS-CRLF DELIMITED BY SIZE
-           "Cache-Control: no-store" DELIMITED BY SIZE
-           WS-CRLF DELIMITED BY SIZE
-           "Connection: close" DELIMITED BY SIZE
-           WS-CRLF DELIMITED BY SIZE
-           INTO WS-RESP WITH POINTER WS-RP
-    END-STRING
-    IF WS-EXTRA-HDR NOT = SPACES
-        STRING WS-EXTRA-HDR DELIMITED BY "  "
-               WS-CRLF DELIMITED BY SIZE
-               INTO WS-RESP WITH POINTER WS-RP
-        END-STRING
-    END-IF
-    STRING WS-CRLF DELIMITED BY SIZE INTO WS-RESP WITH POINTER WS-RP
-    END-STRING
-    IF WS-OUT-LEN > 0
-        STRING WS-OUT(1:WS-OUT-LEN) DELIMITED BY SIZE
-               INTO WS-RESP WITH POINTER WS-RP
-        END-STRING
-    END-IF
-    COMPUTE WS-RESP-LEN = WS-RP - 1
-    MOVE 1 TO WS-WP
-    PERFORM UNTIL WS-WP > WS-RESP-LEN
-        COMPUTE WS-N = WS-RESP-LEN - WS-WP + 1
-        IF WS-N > 4096
-            MOVE 4096 TO WS-N
-        END-IF
-        MOVE WS-RESP(WS-WP:WS-N) TO WS-CHUNK
-        CALL "write" USING BY VALUE WS-FD-OUT
-                           BY REFERENCE WS-CHUNK
-                           BY VALUE WS-N
-                     RETURNING WS-RC
-        END-CALL
-        IF WS-RC <= 0
-            COMPUTE WS-WP = WS-RESP-LEN + 1
-        ELSE
-            ADD WS-RC TO WS-WP
-        END-IF
-    END-PERFORM.
+    MOVE "R" TO WS-IO-OP
+    CALL "httpio" USING WS-IO-OP WS-FD-OUT WS-STATUS WS-EXTRA-HDR
+                        WS-OUT WS-OUT-LEN WS-RESP WS-RESP-LEN
+                        WS-IN-EOF
+    END-CALL
+    MOVE "W" TO WS-IO-OP
+    CALL "httpio" USING WS-IO-OP WS-FD-OUT WS-STATUS WS-EXTRA-HDR
+                        WS-RESP WS-RESP-LEN WS-OUT WS-OUT-LEN
+                        WS-IN-EOF
+    END-CALL.
