@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+# End-to-end tests for couple-relay.
+#
+# Starts the compiled server behind socat in a scratch directory and
+# drives it over real HTTP with curl, checking responses with jq.
+#
+# Usage: tests/run-tests.sh [path/to/relay]      (default ./relay)
+# Needs: socat, flock, curl, jq
+set -u
+
+RELAY_BIN="$(cd "$(dirname "${1:-./relay}")" && pwd)/$(basename "${1:-./relay}")"
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+WORK="$ROOT/.work/$$"
+TA="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"     # daniel
+TB="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"     # wife
+PASS=0; FAIL=0; SOCAT_PID=""
+
+for tool in socat flock curl jq; do
+    command -v "$tool" >/dev/null || { echo "missing dependency: $tool"; exit 2; }
+done
+[ -x "$RELAY_BIN" ] || { echo "relay binary not found: $RELAY_BIN (run make first)"; exit 2; }
+
+# ------------------------------------------------------------------ helpers
+cleanup() {
+    [ -n "$SOCAT_PID" ] && kill "$SOCAT_PID" 2>/dev/null
+    wait 2>/dev/null
+    rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+start_server() {   # $1 = relay.conf contents
+    [ -n "$SOCAT_PID" ] && { kill "$SOCAT_PID" 2>/dev/null; wait "$SOCAT_PID" 2>/dev/null; }
+    rm -rf "$WORK"; mkdir -p "$WORK"
+    cp "$RELAY_BIN" "$WORK/relay"
+    printf '%s\n' "$1" > "$WORK/relay.conf"
+    PORT=$(( 20000 + RANDOM % 20000 ))
+    URL="http://127.0.0.1:$PORT"
+    ( cd "$WORK" && exec socat -T 10 TCP-LISTEN:"$PORT",bind=127.0.0.1,reuseaddr,fork \
+          EXEC:"flock relay.lock ./relay" 2>/dev/null ) &
+    SOCAT_PID=$!
+    for _ in $(seq 50); do
+        curl -s -o /dev/null "$URL/" 2>/dev/null && return 0
+        sleep 0.1
+    done
+    echo "server did not start"; exit 2
+}
+
+rpc() {            # $1 token, $2 json body -> stdout response body
+    curl -sS -X POST "$URL/mcp/$1" -H 'Content-Type: application/json' \
+         -H 'Accept: application/json, text/event-stream' --data-binary "$2"
+}
+status() {         # $1 method, $2 path, [$3 body] -> http status code
+    curl -sS -o /dev/null -w '%{http_code}' -X "$1" "$URL$2" ${3:+--data-binary "$3"}
+}
+call() {           # $1 token, $2 tool, $3 arguments json
+    rpc "$1" "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"$2\",\"arguments\":$3}}"
+}
+
+ok()   { PASS=$((PASS+1)); printf '  ok    %s\n' "$1"; }
+bad()  { FAIL=$((FAIL+1)); printf '  FAIL  %s\n        %s\n' "$1" "${2:0:400}"; }
+# expect_jq NAME JSON FILTER -- passes when the jq filter evaluates to true
+expect_jq() {
+    if printf '%s' "$2" | jq -e "$3" >/dev/null 2>&1; then ok "$1"; else bad "$1" "$2"; fi
+}
+expect_eq() {      # NAME ACTUAL EXPECTED
+    if [ "$2" = "$3" ]; then ok "$1"; else bad "$1" "expected '$3', got '$2'"; fi
+}
+
+CONF="daniel $TA
+wife $TB"
+
+# ================================================================== tests
+echo "couple-relay tests ($RELAY_BIN)"
+start_server "$CONF"
+
+echo "[http]"
+expect_eq "unknown token -> 404"            "$(status POST /mcp/nope '{}')" 404
+expect_eq "no token -> 404"                 "$(status POST /mcp/ '{}')" 404
+expect_eq "root path -> 404"                "$(status GET /)" 404
+expect_eq "GET on endpoint -> 405"          "$(status GET /mcp/$TA)" 405
+expect_eq "DELETE on endpoint -> 405"       "$(status DELETE /mcp/$TA)" 405
+expect_eq "query string is ignored"         "$(status POST "/mcp/$TA?x=1" '{"jsonrpc":"2.0","id":1,"method":"ping"}')" 200
+BIG=$(head -c 20000 /dev/zero | tr '\0' 'x')
+expect_eq "body over 16 KiB -> 413"         "$(status POST /mcp/$TA "{\"a\":\"$BIG\"}")" 413
+H=$(curl -sS -D - -o /dev/null -X POST "$URL/mcp/$TA" --data-binary '{"jsonrpc":"2.0","id":1,"method":"ping"}')
+expect_jq "content-type is application/json" "\"$(printf '%s' "$H" | tr -d '\r' | grep -i '^content-type:' | cut -d' ' -f2)\"" '. == "application/json"'
+
+echo "[lifecycle]"
+R=$(rpc "$TA" '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}')
+expect_jq "initialize echoes supported version" "$R" '.result.protocolVersion == "2025-06-18"'
+expect_jq "initialize advertises tools"         "$R" '.result.capabilities.tools != null'
+expect_jq "initialize names server"             "$R" '.result.serverInfo.name == "couple-relay"'
+expect_jq "instructions name caller and peer"   "$R" '.result.instructions | test("acting for daniel") and test("partner is wife")'
+R=$(rpc "$TB" '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}')
+expect_jq "older version 2024-11-05 accepted"   "$R" '.result.protocolVersion == "2024-11-05"'
+expect_jq "identity follows token"              "$R" '.result.instructions | test("acting for wife")'
+R=$(rpc "$TA" '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"1999-01-01"}}')
+expect_jq "unknown version -> server default"   "$R" '.result.protocolVersion == "2025-06-18"'
+expect_eq "notification -> 202" \
+    "$(status POST /mcp/$TA '{"jsonrpc":"2.0","method":"notifications/initialized"}')" 202
+expect_jq "ping -> empty result"  "$(rpc "$TA" '{"jsonrpc":"2.0","id":7,"method":"ping"}')" '.result == {} and .id == 7'
+expect_jq "string id echoed"      "$(rpc "$TA" '{"jsonrpc":"2.0","id":"abc-1","method":"ping"}')" '.id == "abc-1"'
+expect_jq "id after method/params" "$(rpc "$TA" '{"jsonrpc":"2.0","method":"ping","params":{},"id":42}')" '.id == 42'
+expect_jq "unknown method -> -32601" "$(rpc "$TA" '{"jsonrpc":"2.0","id":1,"method":"nope"}')" '.error.code == -32601'
+expect_jq "missing method -> -32600" "$(rpc "$TA" '{"jsonrpc":"2.0","id":1}')" '.error.code == -32600'
+
+echo "[tools/list]"
+R=$(rpc "$TA" '{"jsonrpc":"2.0","id":2,"method":"tools/list"}')
+expect_jq "lists exactly two tools"        "$R" '[.result.tools[].name] == ["post_message","read_messages"]'
+expect_jq "post_message requires message"  "$R" '.result.tools[0].inputSchema.required == ["message"]'
+expect_jq "read_messages is read-only"     "$R" '.result.tools[1].annotations.readOnlyHint == true'
+expect_jq "descriptions name the peer"     "$R" '.result.tools[0].description | test("\\(wife\\)")'
+
+echo "[post_message]"
+R=$(call "$TB" post_message '{"mood":"angry","wants":"talk","urgency":"tonight","about":"dishes","message":"She said \"the sink is full AGAIN\"\nTalk after bedtime."}')
+expect_jq "post succeeds"                  "$R" '.result.isError == false and .result.structuredContent.ok == true'
+expect_jq "first id is 1"                  "$R" '.result.structuredContent.id == 1'
+expect_jq "from/to derived from token"     "$R" '.result.structuredContent.from == "wife" and .result.structuredContent.to == "daniel"'
+expect_jq "timestamp is ISO-8601"          "$R" '.result.structuredContent.at | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[+-][0-9]{2}:[0-9]{2}$")'
+expect_jq "text content mirrors structured" "$R" '(.result.content[0].text | fromjson) == .result.structuredContent'
+R=$(call "$TA" post_message '{"message":"Unicode ok: café ☕ 🦕"}')
+expect_jq "second id is 2"                 "$R" '.result.structuredContent.id == 2'
+R=$(call "$TA" post_message '{"mood":"fine"}')
+expect_jq "missing message -> tool error"  "$R" '.result.isError == true and (.result.content[0].text | test("required"))'
+R=$(call "$TA" post_message '{"message":""}')
+expect_jq "empty message -> tool error"    "$R" '.result.isError == true'
+R=$(call "$TA" post_message '{"message":123}')
+expect_jq "non-string message -> error"    "$R" '.result.isError == true'
+R=$(call "$TA" post_message '{"message":"hi","about":"'"$(head -c 500 /dev/zero | tr '\0' 'z')"'"}')
+expect_jq "too-long optional field -> error" "$R" '.result.isError == true and (.result.content[0].text | test("about is too long"))'
+R=$(call "$TA" post_message '{"message":"hi","mood":7}')
+expect_jq "non-string mood -> error"       "$R" '.result.isError == true and (.result.content[0].text | test("mood"))'
+LONG=$(head -c 4500 /dev/zero | tr '\0' 'y')
+R=$(call "$TA" post_message "{\"message\":\"$LONG\"}")
+expect_jq "too-long response is valid JSON" "$R" '.result != null' 
+expect_jq "too-long message -> error"      "$R" '.result.isError == true and (.result.content[0].text | test("too long"))'
+R=$(call "$TA" post_message '{"message":"hello","wants":"\"to\": trick"}')
+expect_jq "key-like text inside a value"   "$R" '.result.isError == false'
+R=$(call "$TA" nope '{}')
+expect_jq "unknown tool -> -32602"         "$R" '.error.code == -32602'
+
+echo "[read_messages]"
+R=$(call "$TA" read_messages '{}')
+expect_jq "inbox shows partner notes only" "$R" '[.result.structuredContent.messages[].from] == ["wife"]'
+expect_jq "escaped quotes and newline survive" "$R" '.result.structuredContent.messages[0].message == "She said \"the sink is full AGAIN\"\nTalk after bedtime."'
+expect_jq "all optional fields returned"   "$R" '.result.structuredContent.messages[0] | .mood=="angry" and .wants=="talk" and .urgency=="tonight" and .about=="dishes"'
+expect_jq "text content mirrors structured" "$R" '(.result.content[0].text | fromjson) == .result.structuredContent'
+R=$(call "$TB" read_messages '{}')
+expect_jq "unicode survives round trip"    "$R" '.result.structuredContent.messages[0].message == "Unicode ok: café ☕ 🦕"'
+expect_jq "key-like value stored intact"   "$R" '.result.structuredContent.messages[1].wants == "\"to\": trick"'
+R=$(call "$TA" read_messages '{"box":"sent"}')
+expect_jq "sent box"                       "$R" '[.result.structuredContent.messages[].id] == [2,3]'
+R=$(call "$TA" read_messages '{"box":"all"}')
+expect_jq "all box"                        "$R" '[.result.structuredContent.messages[].id] == [1,2,3]'
+R=$(call "$TB" read_messages '{"since_id":2}')
+expect_jq "since_id filters older"         "$R" '[.result.structuredContent.messages[].id] == [3] and .result.structuredContent.latest_id == 3'
+R=$(call "$TB" read_messages '{"since_id":"2"}')
+expect_jq "since_id as string accepted"    "$R" '[.result.structuredContent.messages[].id] == [3]'
+R=$(call "$TB" read_messages '{"since_id":99}')
+expect_jq "nothing new -> empty list"      "$R" '.result.structuredContent.messages == [] and .result.isError == false'
+R=$(call "$TB" read_messages '{"box":"bogus"}')
+expect_jq "unknown box -> inbox"           "$R" '.result.structuredContent.box == "inbox"'
+
+for i in $(seq 1 25); do call "$TA" post_message "{\"message\":\"bulk $i\"}" >/dev/null; done
+R=$(call "$TB" read_messages '{}')
+expect_jq "default limit is 10, newest"    "$R" '(.result.structuredContent.messages | length) == 10 and .result.structuredContent.messages[-1].message == "bulk 25"'
+expect_jq "older_not_shown counts the rest" "$R" '.result.structuredContent.older_not_shown == 17'
+R=$(call "$TB" read_messages '{"limit":3}')
+expect_jq "limit respected"                "$R" '[.result.structuredContent.messages[].message] == ["bulk 23","bulk 24","bulk 25"]'
+R=$(call "$TB" read_messages '{"limit":500}')
+expect_jq "limit capped at 20"             "$R" '(.result.structuredContent.messages | length) == 20'
+
+echo "[concurrency]"
+PIDS=()
+for i in $(seq 1 10); do call "$TA" post_message "{\"message\":\"par $i\"}" >/dev/null & PIDS+=($!); done
+wait "${PIDS[@]}"
+R=$(call "$TA" read_messages '{"box":"sent","limit":20}')
+expect_jq "parallel posts get unique ids"  "$R" '[.result.structuredContent.messages[].id] | (length == (unique | length))'
+expect_jq "ids stay sequential"            "$R" '.result.structuredContent.latest_id == 38'
+
+echo "[config]"
+start_server "# comment line
+daniel short
+wife $TB"
+expect_eq "token under 24 chars rejected"  "$(status POST /mcp/short '{"jsonrpc":"2.0","id":1,"method":"ping"}')" 404
+expect_eq "needs two valid entries"        "$(status POST /mcp/$TB '{"jsonrpc":"2.0","id":1,"method":"ping"}')" 404
+start_server "
+# leading blank line and comment
+daniel $TA
+wife $TB"
+expect_eq "comments and blank lines skipped" "$(status POST /mcp/$TA '{"jsonrpc":"2.0","id":1,"method":"ping"}')" 200
+
+echo
+echo "passed: $PASS  failed: $FAIL"
+[ "$FAIL" -eq 0 ]

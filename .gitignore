@@ -1,0 +1,9 @@
+# build output
+/relay
+*.o
+# runtime state and secrets
+relay.conf
+relay.dat
+relay.lock
+# test scratch
+/tests/.work/

@@ -1,0 +1,18 @@
+[Unit]
+Description=couple-relay MCP server (COBOL)
+After=network-online.target
+
+[Service]
+User=couple-relay
+WorkingDirectory=/opt/couple-relay
+Environment=PORT=8787
+ExecStart=/opt/couple-relay/run.sh
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/couple-relay
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

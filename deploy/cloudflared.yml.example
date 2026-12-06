@@ -1,0 +1,9 @@
+# /etc/cloudflared/config.yml
+tunnel: <TUNNEL-ID>
+credentials-file: /etc/cloudflared/<TUNNEL-ID>.json
+
+ingress:
+  - hostname: relay.example.com
+    path: ^/mcp/
+    service: http://127.0.0.1:8787
+  - service: http_status:404

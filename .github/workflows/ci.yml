@@ -1,0 +1,45 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gcobol:
+    name: gcobol ${{ matrix.gcc }} (Ubuntu 26.04)
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        gcc: ["15", "16"]
+    steps:
+      - name: Install toolchain
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            gcobol-${{ matrix.gcc }} make socat jq curl util-linux ca-certificates
+      - uses: actions/checkout@v4
+      - name: Build
+        run: make COBOL=gcobol-${{ matrix.gcc }}
+      - name: Test
+        run: tests/run-tests.sh ./relay
+
+  gnucobol:
+    name: GnuCOBOL 3 (Ubuntu 24.04)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install toolchain
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gnucobol socat jq
+      - uses: actions/checkout@v4
+      - name: Build
+        run: make gnucobol
+      - name: Test
+        run: tests/run-tests.sh ./relay

@@ -1,0 +1,6 @@
+# couple-relay configuration: exactly two lines of "<name> <token>".
+# Names: lowercase letters, max 16 chars. They appear in messages and tool descriptions.
+# Tokens: 24-128 chars, no spaces. Generate each with: openssl rand -hex 24
+# The URL for each assistant is https://<host>/mcp/<token>
+daniel REPLACE_ME_WITH_OUTPUT_OF_openssl_rand_hex_24
+wife   REPLACE_ME_WITH_OUTPUT_OF_openssl_rand_hex_24

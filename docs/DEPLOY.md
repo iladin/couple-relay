@@ -1,0 +1,82 @@
+# Deploying on the NucBox
+
+These steps assume Ubuntu 26.04 LTS. On another distro, see "Other build options" at the end.
+
+## 1. Build and test
+
+```sh
+sudo apt install gcobol make socat jq curl
+git clone git@github.com:iladin/couple-relay.git && cd couple-relay
+make && make test
+```
+
+## 2. Install as a service
+
+```sh
+sudo useradd -r -s /usr/sbin/nologin couple-relay
+sudo mkdir -p /opt/couple-relay
+sudo cp relay run.sh /opt/couple-relay/
+sudo cp relay.conf.example /opt/couple-relay/relay.conf
+sudoedit /opt/couple-relay/relay.conf        # one "<name> <token>" line per person
+sudo chown -R couple-relay: /opt/couple-relay
+sudo chmod 600 /opt/couple-relay/relay.conf
+sudo cp deploy/couple-relay.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now couple-relay
+```
+
+Generate each token with `openssl rand -hex 24`.
+
+Check it's up:
+
+```sh
+curl -s -X POST http://127.0.0.1:8787/mcp/<daniel-token> \
+     -d '{"jsonrpc":"2.0","id":1,"method":"ping"}'
+# {"jsonrpc":"2.0","id":1,"result":{}}
+```
+
+## 3. Give it a public HTTPS URL
+
+**Cloudflare Tunnel** (needs a domain on Cloudflare):
+
+```sh
+cloudflared tunnel login
+cloudflared tunnel create couple-relay
+cloudflared tunnel route dns couple-relay relay.example.com
+sudo cp deploy/cloudflared.yml.example /etc/cloudflared/config.yml   # then fill in the tunnel id
+sudo cloudflared service install
+```
+
+**Tailscale Funnel** (no domain needed): `sudo tailscale funnel --bg 8787` gives you `https://<host>.<tailnet>.ts.net`.
+
+The token in the URL is the only credential. Keep the URLs private, and rotate a token if one leaks (see below).
+
+## 4. Connect the assistants
+
+Both connectors use **no authentication**, because the token is part of the URL.
+
+**Claude (Daniel):**
+1. Go to Settings → Connectors and add a custom connector.
+2. URL: `https://relay.example.com/mcp/<daniel-token>`.
+3. To have Claude check for notes without being asked, create a scheduled task, for example: "Every 30 minutes, call read_messages with since_id set to the last id you reported. If there's anything new, notify me with what she said, what she wants, and a suggested way to respond."
+
+**ChatGPT (wife):**
+1. In ChatGPT's connector settings, turn on developer mode and create a connector.
+2. URL: `https://relay.example.com/mcp/<wife-token>`, with authentication set to none.
+3. Optionally add a custom instruction such as: "When I share how I'm feeling or something Daniel should know, pass it on with post_message."
+
+ChatGPT asks for confirmation before each `post_message` call, because it's a write tool. That's ChatGPT's behavior, not something this server controls.
+
+## Operations
+
+| Task | How |
+|---|---|
+| Logs | `journalctl -u couple-relay` (socat logs connection errors only) |
+| Read all notes | `cut -c1-80 /opt/couple-relay/relay.dat`, or `read_messages` with `box: "all"` |
+| Back up | Copy `relay.dat` |
+| Rotate a token | Edit `relay.conf` and update that connector's URL. Takes effect on the next request; no restart needed. |
+| Upgrade | `git pull && make && make test && sudo cp relay /opt/couple-relay/` |
+
+## Other build options
+
+- `make gnucobol` builds with GnuCOBOL 3.x (`apt install gnucobol`).
+- To build gcobol from source, use https://github.com/iladin/gcobol-docker, then `make COBOL=/usr/local/gcc-15.1.0/bin/gcobol`. Make sure `relay` can find `libgcobol.so`: add `Environment=LD_LIBRARY_PATH=/usr/local/gcc-15.1.0/lib64` to the systemd unit, or link with `-Wl,-rpath,/usr/local/gcc-15.1.0/lib64`.
