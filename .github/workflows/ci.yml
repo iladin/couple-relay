@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   gcobol:
     name: gcobol ${{ matrix.gcc }} (Ubuntu 26.04)
@@ -48,3 +52,54 @@ jobs:
         run: make gnucobol
       - name: Test
         run: tests/run-tests.sh ./relay
+
+  coverage:
+    name: coverage (gcobol 15)
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    env:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+    steps:
+      - name: Install toolchain
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            gcobol-15 gcc-15 gcovr make socat jq curl util-linux ca-certificates
+      - uses: actions/checkout@v4
+      - name: Coverage
+        run: scripts/coverage.sh
+        env:
+          COBOL: gcobol-15
+          GCOV: gcov-15
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage
+          path: |
+            coverage.xml
+            coverage.txt
+            coverage-html/
+          if-no-files-found: warn
+      - name: Upload to Codecov
+        if: env.CODECOV_TOKEN != ''
+        uses: codecov/codecov-action@v5
+        with:
+          files: coverage.xml
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
+
+  conformance:
+    name: MCP conformance (gcobol 15)
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    steps:
+      - name: Install toolchain
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            gcobol-15 make socat jq curl util-linux ca-certificates nodejs npm
+      - uses: actions/checkout@v4
+      - name: Build
+        run: make COBOL=gcobol-15
+      - name: Conformance suite
+        run: tests/conformance/run.sh ./relay
