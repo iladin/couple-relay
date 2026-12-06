@@ -27,10 +27,12 @@ jobs:
         run: |
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates tar gzip
-      - uses: actions/checkout@v4 # v4 verified-by-convention; pin to SHA later
+pinned .github/workflows/container.yml: actions/checkout@v4 -> 11d5960a3267
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Pack source
         run: tar -czf /tmp/source.tgz --exclude=.git .
-      - uses: actions/upload-artifact@v4
+pinned .github/workflows/container.yml: actions/upload-artifact@v4 -> ea165f8d65b6
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: source
           path: /tmp/source.tgz
@@ -40,14 +42,17 @@ jobs:
     needs: source
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+pinned .github/workflows/container.yml: actions/download-artifact@v4 -> d3f86a106a0b
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: source
       - name: Unpack source
         run: tar -xzf source.tgz && rm source.tgz
-      - uses: docker/setup-buildx-action@v3
+pinned .github/workflows/container.yml: docker/setup-buildx-action@v3 -> 8d2750c68a42
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - name: Build image (no push)
-        uses: docker/build-push-action@v6
+pinned .github/workflows/container.yml: docker/build-push-action@v6 -> 10e90e3645ea
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           load: true

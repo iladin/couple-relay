@@ -28,7 +28,8 @@ jobs:
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             gcobol-${{ matrix.gcc }} make socat jq curl util-linux ca-certificates
-      - uses: actions/checkout@v4
+pinned .github/workflows/ci.yml: actions/checkout@v4 -> 11d5960a3267
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build
         run: make COBOL=gcobol-${{ matrix.gcc }}
       - name: Test
@@ -47,7 +48,8 @@ jobs:
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             gnucobol make socat jq curl util-linux ca-certificates
-      - uses: actions/checkout@v4
+pinned .github/workflows/ci.yml: actions/checkout@v4 -> 11d5960a3267
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build
         run: make gnucobol
       - name: Test
@@ -65,13 +67,15 @@ jobs:
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             gcobol-15 gcc-15 gcovr make socat jq curl util-linux ca-certificates
-      - uses: actions/checkout@v4
+pinned .github/workflows/ci.yml: actions/checkout@v4 -> 11d5960a3267
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Coverage
         run: scripts/coverage.sh
         env:
           COBOL: gcobol-15
           GCOV: gcov-15
-      - uses: actions/upload-artifact@v4
+pinned .github/workflows/ci.yml: actions/upload-artifact@v4 -> ea165f8d65b6
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: coverage
@@ -82,7 +86,8 @@ jobs:
           if-no-files-found: warn
       - name: Upload to Codecov
         if: env.CODECOV_TOKEN != ''
-        uses: codecov/codecov-action@v5
+pinned .github/workflows/ci.yml: codecov/codecov-action@v5 -> 0fb7174895f6
+        uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5.5.5
         with:
           files: coverage.xml
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -98,8 +103,78 @@ jobs:
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             gcobol-15 make socat jq curl util-linux ca-certificates nodejs npm
-      - uses: actions/checkout@v4
+pinned .github/workflows/ci.yml: actions/checkout@v4 -> 11d5960a3267
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build
         run: make COBOL=gcobol-15
       - name: Conformance suite
         run: tests/conformance/run.sh ./relay
+
+  # Observability shim (obs/): unit tests, C++ build against fetched OpenTelemetry
+  # and Sentry SDKs. Same SHA-256 dance as lint.yml: no git while actions/checkout
+  # runs (REST tarball fallback), git installed AFTER checkout because CMake
+  # FetchContent clones the SDKs with it.
+  obs:
+    name: obs shim build + ctest (gcobol 15)
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 45
+    steps:
+      - name: Install toolchain (no git yet)
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            cmake g++ make pkg-config libgtest-dev libcurl4-openssl-dev libssl-dev \
+            libprotobuf-dev protobuf-compiler python3 jq socat curl util-linux \
+            gcobol gcobol-15 ca-certificates
+pinned .github/workflows/ci.yml: actions/checkout@v4 -> 11d5960a3267
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install git (after checkout; FetchContent needs it)
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Cache FetchContent dependencies
+pinned .github/workflows/ci.yml: actions/cache@v4 -> 0057852bfaa8
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: build/obs/_deps
+          key: obs-deps-${{ runner.os }}-${{ hashFiles('obs/CMakeLists.txt') }}
+      - name: Configure
+        run: cmake -S obs -B build/obs -DOBS_FETCH_DEPS=ON
+      - name: Build
+        run: cmake --build build/obs -j"$(nproc)"
+      - name: ctest
+        run: ctest --test-dir build/obs --output-on-failure
+
+  # The COBOL server linked against libobs, plus the end-to-end telemetry tests.
+  obs-integration:
+    name: obs integration (make OBS=1, gcobol 15)
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 45
+    steps:
+      - name: Install toolchain (no git yet)
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            cmake g++ make pkg-config libcurl4-openssl-dev libssl-dev \
+            libprotobuf-dev protobuf-compiler python3 jq socat curl util-linux \
+            gcobol gcobol-15 ca-certificates
+pinned .github/workflows/ci.yml: actions/checkout@v4 -> 11d5960a3267
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install git (after checkout; FetchContent needs it)
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Cache FetchContent dependencies
+pinned .github/workflows/ci.yml: actions/cache@v4 -> 0057852bfaa8
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: build/obs/_deps
+          key: obs-integration-deps-${{ runner.os }}-${{ hashFiles('obs/CMakeLists.txt') }}
+      - name: Build relay with the shim
+        run: make OBS=1 COBOL=gcobol-15 OBS_JOBS="$(nproc)"
+      - name: End-to-end telemetry tests
+        run: tests/integration/obs-test.sh ./relay
+      - name: Regular test suite against the OBS=1 build
+        run: OBS=1 COBOL=gcobol-15 make test
