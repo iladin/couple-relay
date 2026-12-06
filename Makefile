@@ -1,4 +1,6 @@
-COBOL ?= gcobol
+COBOL    ?= gcobol
+# Extra compiler flags, e.g. make COBFLAGS="--coverage -O0 -g"
+COBFLAGS ?=
 SRC   := src/relay.cbl
 
 .PHONY: all gnucobol test clean
@@ -6,11 +8,11 @@ SRC   := src/relay.cbl
 all: relay
 
 relay: $(SRC)
-	$(COBOL) -o $@ $(SRC)
+	$(COBOL) $(COBFLAGS) -o $@ $(SRC)
 
 # Alternative build with GnuCOBOL 3.x
 gnucobol: $(SRC)
-	cobc -x -fstatic-call -o relay $(SRC)
+	cobc -x -fstatic-call $(COBFLAGS) -o relay $(SRC)
 
 test: relay
 	tests/run-tests.sh ./relay
