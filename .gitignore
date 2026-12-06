@@ -7,3 +7,10 @@ relay.dat
 relay.lock
 # test scratch
 /tests/.work/
+# coverage output
+*.gcda
+*.gcno
+*.gcov
+coverage.xml
+coverage.txt
+coverage-html/
