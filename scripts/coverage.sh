@@ -7,8 +7,8 @@
 # Env: COBOL (compiler, default gcobol), GCOV (gcov executable, default: same
 #      directory/suffix as the compiler, else "gcov"), COVERAGE_THRESHOLD.
 #
-# Where the data lands: the instrumented binary writes relay.gcda to the
-# absolute path of its object file (the repo root, where relay.gcno is). The
+# Where the data lands: the instrumented binary writes one relay-<unit>.gcda per COBOL source
+# to the absolute path of its object file (the repo root, where the .gcno files are). The
 # tests copy the binary into tests/.work/<pid>/, but the gcda path is baked in
 # at build time, so GCOV_PREFIX is not needed. Concurrent request processes
 # merge into the same file under gcov's own file locking.
@@ -26,11 +26,11 @@ THRESHOLD="${COVERAGE_THRESHOLD:-$(tr -d '[:space:]' < scripts/coverage-threshol
 
 command -v gcovr >/dev/null || { echo "gcovr not found (apt install gcovr / pip install gcovr)"; exit 2; }
 
-rm -f relay relay.gcda relay.gcno coverage.xml coverage.txt
+rm -f relay relay*.gcda relay*.gcno coverage.xml coverage.txt
 rm -rf coverage-html tests/.work
 make COBOL="$COBOL" COBFLAGS="--coverage -O0 -g"
 tests/run-tests.sh ./relay
-[ -f relay.gcda ] || { echo "no relay.gcda produced; coverage data missing"; exit 2; }
+ls relay*.gcda >/dev/null 2>&1 || { echo "no relay*.gcda produced; coverage data missing"; exit 2; }
 
 mkdir -p coverage-html
 gcovr --root . --gcov-executable "$GCOV" --filter 'src/' \
