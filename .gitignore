@@ -14,3 +14,6 @@ relay.lock
 coverage.xml
 coverage.txt
 coverage-html/
+# deployment secrets
+deploy/.env
+.env
