@@ -1,30 +1,65 @@
-# Overlay: OpenTelemetry collector plus grafana/otel-lgtm.
+# Overlay: relay telemetry + OpenTelemetry collector + grafana/otel-lgtm.
 #   docker compose -f deploy/compose.yaml -f deploy/compose.observability.yaml up -d
-# The collector config (deploy/otel-collector.yaml) is owned by the telemetry track.
-# The relay only emits telemetry once the libobs shim exists and OTEL_* is set.
+# Grafana: http://127.0.0.1:3000 (admin/admin on first login; change it). Tempo holds the
+# traces, Prometheus the RED metrics derived from them (spanmetrics) by the collector.
+#
+# Needs the OBS=1 image (the default build). The relay only emits telemetry because
+# OTEL_EXPORTER_OTLP_ENDPOINT is set below; remove that line to switch it off.
+# Optional, passed through from your shell or deploy/.env when set (omitted when unset):
+#   SENTRY_DSN, SENTRY_ENVIRONMENT, OTEL_RESOURCE_ATTRIBUTES, OBS_OTLP_PROTOCOL
+# The collector's config is deploy/otel-collector.yaml (telemetry track). It listens on
+# 127.0.0.1 by default, so the receiver endpoint is overridden below to be reachable from
+# the relay container, and the lgtm exporter is pointed at the lgtm service.
 services:
   relay:
     environment:
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
-      OTEL_SERVICE_NAME: couple-relay
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+      - OTEL_SERVICE_NAME=${OTEL_SERVICE_NAME:-couple-relay}
+      - SENTRY_DSN
+      - SENTRY_ENVIRONMENT
+      - OTEL_RESOURCE_ATTRIBUTES
+      - OBS_OTLP_PROTOCOL
     depends_on:
-      - otel-collector
+      otel-collector:
+        condition: service_started
 
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:latest # TODO: pin version
-    command: ["--config=/etc/otelcol/config.yaml"]
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    command:
+      - --config=/etc/otelcol/config.yaml
+      - --set=receivers.otlp.protocols.http.endpoint=0.0.0.0:4318
+    environment:
+      LGTM_OTLP_ENDPOINT: http://lgtm:4318
+      SENTRY_OTLP_TRACES_ENDPOINT: ${SENTRY_OTLP_TRACES_ENDPOINT:-https://sentry.invalid/api/0/integration/otlp/v1/traces}
+      SENTRY_PUBLIC_KEY: ${SENTRY_PUBLIC_KEY:-unset}
     volumes:
       - ./otel-collector.yaml:/etc/otelcol/config.yaml:ro
+    # No healthcheck: the contrib image has no shell, and the config enables no
+    # health_check extension (it is owned by the telemetry track).
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
     depends_on:
-      - lgtm
+      lgtm:
+        condition: service_started
     restart: unless-stopped
 
   lgtm:
-    image: grafana/otel-lgtm:latest # TODO: pin version
+    image: grafana/otel-lgtm:0.42.0
     ports:
       - "127.0.0.1:3000:3000" # Grafana
     volumes:
       - lgtm-data:/data
+    # Writes to many paths under / (Grafana, Tempo, Loki, Prometheus): not read-only.
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/api/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
     restart: unless-stopped
 
 volumes:

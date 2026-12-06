@@ -108,7 +108,7 @@ for f in "${files[@]}"; do
         # Replace the whole "@ref [# comment]" tail with "@sha # ref".
         prefix="${line%%"$action@$ref"*}"
         line="${prefix}${action}@${sha} # ${label}"
-        echo "pinned $f: $action@$ref -> ${sha:0:12}"
+        echo "pinned $f: $action@$ref -> ${sha:0:12}" >&2
       fi
     fi
     printf '%s\n' "$line"

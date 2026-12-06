@@ -11,3 +11,5 @@ relay.lock
 *.gcno
 *.md
 !README.md
+build
+obs/build

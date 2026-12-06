@@ -21,10 +21,8 @@ jobs:
         run: |
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates tar gzip
-pinned .github/workflows/release.yml: actions/checkout@v4 -> 11d5960a3267
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: tar -czf /tmp/source.tgz --exclude=.git .
-pinned .github/workflows/release.yml: actions/upload-artifact@v4 -> ea165f8d65b6
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: source
@@ -42,15 +40,12 @@ pinned .github/workflows/release.yml: actions/upload-artifact@v4 -> ea165f8d65b6
     outputs:
       digest: ${{ steps.push.outputs.digest }}
     steps:
-pinned .github/workflows/release.yml: actions/download-artifact@v4 -> d3f86a106a0b
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: source
       - run: tar -xzf source.tgz && rm source.tgz
-pinned .github/workflows/release.yml: docker/setup-buildx-action@v3 -> 8d2750c68a42
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - id: meta
-pinned .github/workflows/release.yml: docker/metadata-action@v5 -> c299e40c6544
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ${{ env.IMAGE }}
@@ -59,7 +54,6 @@ pinned .github/workflows/release.yml: docker/metadata-action@v5 -> c299e40c6544
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest
       - name: Build for scanning (not pushed)
-pinned .github/workflows/release.yml: docker/build-push-action@v6 -> 10e90e3645ea
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
@@ -72,7 +66,6 @@ pinned .github/workflows/release.yml: docker/build-push-action@v6 -> 10e90e3645e
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - name: Trivy scan (fail on fixable HIGH/CRITICAL)
-pinned .github/workflows/release.yml: aquasecurity/trivy-action@v0.36.0 -> ed142fd0673e
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: couple-relay:scan
@@ -81,7 +74,7 @@ pinned .github/workflows/release.yml: aquasecurity/trivy-action@v0.36.0 -> ed142
           exit-code: "1"
           format: table
       - name: Smoke test
-        run: docker/smoke.sh couple-relay:scan
+        run: OBS_EXPECT=1 docker/smoke.sh couple-relay:scan
       - name: Extract binary and checksums
         run: |
           mkdir -p dist
@@ -90,7 +83,6 @@ pinned .github/workflows/release.yml: aquasecurity/trivy-action@v0.36.0 -> ed142
           docker rm "$id"
           cd dist && sha256sum couple-relay-linux-amd64 > SHA256SUMS
       - name: Log in to GHCR
-pinned .github/workflows/release.yml: docker/login-action@v3 -> c94ce9fb4685
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           registry: ghcr.io
@@ -98,7 +90,6 @@ pinned .github/workflows/release.yml: docker/login-action@v3 -> c94ce9fb4685
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Push
         id: push
-pinned .github/workflows/release.yml: docker/build-push-action@v6 -> 10e90e3645ea
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
@@ -110,7 +101,6 @@ pinned .github/workflows/release.yml: docker/build-push-action@v6 -> 10e90e3645e
             REVISION=${{ github.sha }}
           cache-from: type=gha
       - name: SBOM (SPDX)
-pinned .github/workflows/release.yml: anchore/sbom-action@v0 -> e22c38990414
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
         with:
           image: ${{ env.IMAGE }}@${{ steps.push.outputs.digest }}
@@ -118,18 +108,15 @@ pinned .github/workflows/release.yml: anchore/sbom-action@v0 -> e22c38990414
           output-file: dist/couple-relay.spdx.json
           upload-artifact: false
       - name: Build provenance attestation
-pinned .github/workflows/release.yml: actions/attest-build-provenance@v2 -> e8998f949152
         uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
       - name: Install cosign
-pinned .github/workflows/release.yml: sigstore/cosign-installer@v3 -> 398d4b0eeef1
         uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
       - name: Sign image (keyless)
         run: cosign sign --yes "${IMAGE}@${{ steps.push.outputs.digest }}"
-pinned .github/workflows/release.yml: actions/upload-artifact@v4 -> ea165f8d65b6
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dist
@@ -142,13 +129,11 @@ pinned .github/workflows/release.yml: actions/upload-artifact@v4 -> ea165f8d65b6
     permissions:
       contents: write
     steps:
-pinned .github/workflows/release.yml: actions/download-artifact@v4 -> d3f86a106a0b
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: dist
           path: dist
       - name: Publish GitHub Release
-pinned .github/workflows/release.yml: softprops/action-gh-release@v2 -> 3bb12739c298
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           files: |

@@ -7,8 +7,11 @@ on:
       - .dockerignore
       - docker/**
       - src/**
+      - obs/**
       - Makefile
+      - scripts/pin-actions.sh
       - deploy/compose*.yaml
+      - deploy/otel-collector.yaml
       - .github/workflows/container.yml
   workflow_dispatch:
 
@@ -27,11 +30,9 @@ jobs:
         run: |
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates tar gzip
-pinned .github/workflows/container.yml: actions/checkout@v4 -> 11d5960a3267
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Pack source
         run: tar -czf /tmp/source.tgz --exclude=.git .
-pinned .github/workflows/container.yml: actions/upload-artifact@v4 -> ea165f8d65b6
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: source
@@ -41,17 +42,15 @@ pinned .github/workflows/container.yml: actions/upload-artifact@v4 -> ea165f8d65
   image:
     needs: source
     runs-on: ubuntu-latest
+    timeout-minutes: 60 # cold OBS=1 build compiles OpenTelemetry and Sentry
     steps:
-pinned .github/workflows/container.yml: actions/download-artifact@v4 -> d3f86a106a0b
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: source
       - name: Unpack source
         run: tar -xzf source.tgz && rm source.tgz
-pinned .github/workflows/container.yml: docker/setup-buildx-action@v3 -> 8d2750c68a42
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
-      - name: Build image (no push)
-pinned .github/workflows/container.yml: docker/build-push-action@v6 -> 10e90e3645ea
+      - name: Build image with the obs shim (OBS=1, the default; no push)
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
@@ -61,10 +60,30 @@ pinned .github/workflows/container.yml: docker/build-push-action@v6 -> 10e90e364
           build-args: |
             VERSION=pr-${{ github.event.number }}
             REVISION=${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-      - name: Smoke test
-        run: docker/smoke.sh couple-relay:pr
+            OBS=1
+          cache-from: type=gha,scope=obs
+          cache-to: type=gha,mode=max,scope=obs
+      - name: Smoke test (obs image, with stub OTLP collector)
+        run: OBS_EXPECT=1 docker/smoke.sh couple-relay:pr
+      - name: Build lean image (OBS=0; no push)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          load: true
+          push: false
+          tags: couple-relay:pr-lean
+          build-args: |
+            VERSION=pr-${{ github.event.number }}
+            REVISION=${{ github.sha }}
+            OBS=0
+          cache-from: type=gha,scope=lean
+          cache-to: type=gha,mode=max,scope=lean
+      - name: Smoke test (lean image)
+        run: docker/smoke.sh couple-relay:pr-lean 18887
+      - name: No shim in the lean image, shim present in the obs image
+        run: |
+          docker run --rm --entrypoint /bin/sh couple-relay:pr-lean -c 'test ! -e /app/libobs.so'
+          docker run --rm --entrypoint /bin/sh couple-relay:pr -c 'test -e /app/libobs.so && test -e /app/libobs_backend.so'
       - name: Compose file parses
         run: |
           printf 'RELAY_NAME_A=a\nRELAY_TOKEN_A=x\nRELAY_NAME_B=b\nRELAY_TOKEN_B=y\n' > deploy/.env

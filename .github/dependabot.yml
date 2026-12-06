@@ -1,23 +1,43 @@
 version: 2
 updates:
+  # Every third-party action is pinned to a commit SHA with a "# vX.Y.Z" comment
+  # (scripts/pin-actions.sh). Dependabot rewrites both the SHA and the comment.
+  # Covers all of .github/workflows/*.yml.
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
     commit-message:
       prefix: ci
-  - package-ecosystem: docker
-    directory: /.devcontainer
-    schedule:
-      interval: weekly
-    commit-message:
-      prefix: chore
+    groups:
+      actions:
+        patterns: ["*"]
+  # Dockerfile base image (ubuntu tag).
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
     commit-message:
       prefix: chore
+    groups:
+      docker:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /.devcontainer
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+  # Image tags in deploy/compose*.yaml (otel collector, grafana/otel-lgtm, cloudflared).
+  - package-ecosystem: docker-compose
+    directory: /deploy
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: chore
+    groups:
+      compose-images:
+        patterns: ["*"]
   # Enable once tests/ gains a package.json (MCP conformance tooling):
   # - package-ecosystem: npm
   #   directory: /tests
