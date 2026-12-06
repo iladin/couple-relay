@@ -1,0 +1,18 @@
+{
+  "name": "couple-relay (gcobol, Ubuntu 26.04)",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "remoteUser": "vscode",
+  "postCreateCommand": "make test",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "bitlang.gnucobol",
+        "editorconfig.editorconfig",
+        "timonwong.shellcheck"
+      ]
+    }
+  },
+  "forwardPorts": [8787]
+}
