@@ -1212,9 +1212,6 @@ DO-READ.
         END-IF
     END-PERFORM
     CLOSE MSG-FILE
-    MOVE WS-NREC TO WS-OBS-INT
-    MOVE Z"relay.store.records" TO WS-OBS-KEY
-    PERFORM OBS-INT
 
     MOVE 0 TO WS-SKIP
     IF WS-MATCHES > WS-LIMIT
@@ -1254,6 +1251,10 @@ DO-READ.
     CLOSE MSG-FILE
     CALL "obs_span_end"
     END-CALL
+    *> attributes go to the current span, so these two follow span_end
+    MOVE WS-NREC TO WS-OBS-INT
+    MOVE Z"relay.store.records" TO WS-OBS-KEY
+    PERFORM OBS-INT
     MOVE WS-EMITTED TO WS-OBS-INT
     MOVE Z"relay.result_count" TO WS-OBS-KEY
     PERFORM OBS-INT
