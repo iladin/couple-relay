@@ -13,6 +13,21 @@
 
 The COBOL handles no sockets, threads or TLS. TLS is terminated at Cloudflare Tunnel or Tailscale Funnel.
 
+## Source layout
+
+| File | PROGRAM-ID | Responsibility |
+|---|---|---|
+| `src/relay.cbl` | `relay` | Main program: `relay.conf`, request parsing, routing, JSON-RPC dispatch, the two tool handlers, `relay.dat` file I/O |
+| `src/jsonscan.cbl` | `jsonscan` | `"key":` lookup and value capture (the scanner described under JSON handling) |
+| `src/record.cbl` | `relrec` | `relay.dat` record encode/decode, timestamp formatting, number to text. `relrec` because `RECORD` is a reserved word |
+| `src/httpio.cbl` | `httpio` | Line and body reads from fd 0, response framing, plain error bodies, `write(2)` loop |
+
+`relay` CALLs the others by literal name. Subprograms take an explicit LINKAGE
+interface (numbers are `PIC S9(9) COMP-5`), keep no state between calls, and have C++
+GoogleTest suites in `tests/unit/` (`make unit`). `make` compiles all four sources in a
+single gcobol (or `cobc -x -fstatic-call`) invocation, so `--coverage` produces
+`.gcno`/`.gcda` files for every source.
+
 ## MCP surface
 
 The server implements Streamable HTTP in **stateless JSON mode**:
