@@ -271,8 +271,11 @@ READ-REQUEST.
                 IF WS-CL-D > 9
                     MOVE 999999999 TO WS-CLEN
                 ELSE
-                    IF WS-CL-D > 0 AND WS-CL-TXT(1:WS-CL-D) IS NUMERIC
-                        COMPUTE WS-CLEN = FUNCTION NUMVAL(WS-CL-TXT(1:WS-CL-D))
+                    IF WS-CL-D > 0
+                        IF WS-CL-TXT(1:WS-CL-D) IS NUMERIC
+                            COMPUTE WS-CLEN =
+                                FUNCTION NUMVAL(WS-CL-TXT(1:WS-CL-D))
+                        END-IF
                     END-IF
                 END-IF
             END-IF

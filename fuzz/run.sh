@@ -12,7 +12,7 @@ mkdir -p "$WORK"; WORK="$(cd "$WORK" && pwd)"
 IN="$HERE/corpus"; RESUME=""
 if [ -d "$WORK/findings/main/queue" ]; then IN="-"; RESUME=1; fi
 export AFL_SKIP_CPUFREQ=1 AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES=1 AFL_NO_UI=1 AFL_AUTORESUME=1
-export AFL_BENCH_UNTIL_CRASH=0 AFL_IGNORE_SEED_PROBLEMS=1
+export AFL_IGNORE_SEED_PROBLEMS=1
 # -t 2000: the relay never legitimately takes that long on <=16 KiB; slower = hang
 # -m none: gcobol binaries map large static buffers (~1 MB)
 set +e
