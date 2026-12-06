@@ -143,6 +143,16 @@ WORKING-STORAGE SECTION.
 01 WS-MATCH                    PIC X.
 01 WS-CD                       PIC X(21).
 01 WS-TS                       PIC X(25).
+*> relrec (src/record.cbl) interface
+01 WS-RR-OP                    PIC X.
+01 WS-RR-RC                    PIC S9(9) COMP-5.
+01 WS-RR-ID                    PIC S9(9) COMP-5.
+01 WS-RR-JLEN                  PIC S9(9) COMP-5.
+01 WS-RR-FROM                  PIC X(16).
+01 WS-RR-TO                    PIC X(16).
+01 WS-RR-TS                    PIC X(25).
+01 WS-RR-JSON                  PIC X(4600).
+01 WS-RR-TXT                   PIC X(9).
 
 *> ---------------- output ----------------
 01 WS-SC                       PIC X(100000).
@@ -158,8 +168,7 @@ WORKING-STORAGE SECTION.
 01 WS-CHUNK                    PIC X(4096).
 01 WS-STATUS                   PIC X(40).
 01 WS-EXTRA-HDR                PIC X(100).
-01 WS-NUM                      PIC 9(9).
-01 WS-NUM-ED                   PIC Z(8)9.
+01 WS-NUM                      PIC S9(9) COMP-5.
 01 WS-NUM-TXT                  PIC X(9).
 
 PROCEDURE DIVISION.
@@ -692,16 +701,18 @@ DO-POST.
         COMPUTE WS-NEW-ID = WS-LAST-ID + 1
         PERFORM MAKE-TIMESTAMP
         MOVE SPACES TO MSG-REC
-        MOVE WS-NEW-ID TO MR-ID
-        MOVE WS-ME     TO MR-FROM
-        MOVE WS-PEER   TO MR-TO
-        MOVE WS-TS     TO MR-TS
-        COMPUTE MR-JLEN = WS-FRAG-P - 1
-        MOVE WS-FRAG   TO MR-JSON
-        OPEN EXTEND MSG-FILE
-        IF WS-MSG-ST(1:1) = "0"
-            WRITE MSG-REC
-            CLOSE MSG-FILE
+        MOVE WS-NEW-ID TO WS-RR-ID
+        COMPUTE WS-RR-JLEN = WS-FRAG-P - 1
+        PERFORM ENCODE-RECORD
+        MOVE "00" TO WS-MSG-ST
+        IF WS-RR-RC = 0
+            OPEN EXTEND MSG-FILE
+            IF WS-MSG-ST(1:1) = "0"
+                WRITE MSG-REC
+                CLOSE MSG-FILE
+            END-IF
+        ELSE
+            MOVE "99" TO WS-MSG-ST
         END-IF
         IF WS-MSG-ST(1:1) NOT = "0"
             MOVE SPACES TO WS-ERRTXT
@@ -786,7 +797,7 @@ DO-READ.
                 PERFORM MATCH-RECORD
                 IF WS-MATCH = "Y"
                     ADD 1 TO WS-MATCHES
-                    MOVE MR-ID TO WS-LAST-ID
+                    MOVE WS-RR-ID TO WS-LAST-ID
                 END-IF
         END-READ
         IF WS-MSG-ST(1:1) NOT = "0"
@@ -856,19 +867,20 @@ CHECK-DIGITS.
 
 MATCH-RECORD.
     MOVE "N" TO WS-MATCH
-    IF MR-ID IS NUMERIC AND MR-JLEN IS NUMERIC
-        IF MR-ID > WS-SINCE AND MR-JLEN > 0 AND MR-JLEN <= 4600
+    PERFORM DECODE-RECORD
+    IF WS-RR-RC = 0
+        IF WS-RR-ID > WS-SINCE
             EVALUATE WS-BOX
                 WHEN "inbox"
-                    IF MR-TO = WS-ME
+                    IF WS-RR-TO = WS-ME
                         MOVE "Y" TO WS-MATCH
                     END-IF
                 WHEN "sent"
-                    IF MR-FROM = WS-ME
+                    IF WS-RR-FROM = WS-ME
                         MOVE "Y" TO WS-MATCH
                     END-IF
                 WHEN OTHER
-                    IF MR-TO = WS-ME OR MR-FROM = WS-ME
+                    IF WS-RR-TO = WS-ME OR WS-RR-FROM = WS-ME
                         MOVE "Y" TO WS-MATCH
                     END-IF
             END-EVALUATE
@@ -881,18 +893,18 @@ EMIT-RECORD.
         END-STRING
     END-IF
     ADD 1 TO WS-EMITTED
-    MOVE MR-ID TO WS-NUM
+    MOVE WS-RR-ID TO WS-NUM
     PERFORM NUM-TO-TXT
     STRING '{"id":' DELIMITED BY SIZE
            WS-NUM-TXT DELIMITED BY SPACE
            ',"from":"' DELIMITED BY SIZE
-           MR-FROM DELIMITED BY SPACE
+           WS-RR-FROM DELIMITED BY SPACE
            '","to":"' DELIMITED BY SIZE
-           MR-TO DELIMITED BY SPACE
+           WS-RR-TO DELIMITED BY SPACE
            '","at":"' DELIMITED BY SIZE
-           MR-TS DELIMITED BY SPACE
+           WS-RR-TS DELIMITED BY SPACE
            '",' DELIMITED BY SIZE
-           MR-JSON(1:MR-JLEN) DELIMITED BY SIZE
+           WS-RR-JSON(1:WS-RR-JLEN) DELIMITED BY SIZE
            '}' DELIMITED BY SIZE
            INTO WS-SC WITH POINTER WS-SC-P
     END-STRING.
@@ -905,9 +917,11 @@ FIND-LAST-ID.
         READ MSG-FILE
             AT END MOVE "Y" TO WS-MSG-EOF
             NOT AT END
-                IF MR-ID IS NUMERIC
-                    IF MR-ID > WS-LAST-ID
-                        MOVE MR-ID TO WS-LAST-ID
+                PERFORM DECODE-RECORD
+                *> rc 2 = id fine, length field bad: still counts for ids
+                IF WS-RR-RC = 0 OR WS-RR-RC = 2
+                    IF WS-RR-ID > WS-LAST-ID
+                        MOVE WS-RR-ID TO WS-LAST-ID
                     END-IF
                 END-IF
         END-READ
@@ -918,19 +932,32 @@ FIND-LAST-ID.
     CLOSE MSG-FILE.
 
 MAKE-TIMESTAMP.
-    *> CURRENT-DATE = YYYYMMDDhhmmsscc+hhmm  ->  YYYY-MM-DDThh:mm:ss+hh:mm
-    MOVE FUNCTION CURRENT-DATE TO WS-CD
-    MOVE SPACES TO WS-TS
-    STRING WS-CD(1:4)  DELIMITED BY SIZE "-" DELIMITED BY SIZE
-           WS-CD(5:2)  DELIMITED BY SIZE "-" DELIMITED BY SIZE
-           WS-CD(7:2)  DELIMITED BY SIZE "T" DELIMITED BY SIZE
-           WS-CD(9:2)  DELIMITED BY SIZE ":" DELIMITED BY SIZE
-           WS-CD(11:2) DELIMITED BY SIZE ":" DELIMITED BY SIZE
-           WS-CD(13:2) DELIMITED BY SIZE
-           WS-CD(17:3) DELIMITED BY SIZE ":" DELIMITED BY SIZE
-           WS-CD(20:2) DELIMITED BY SIZE
-           INTO WS-TS
-    END-STRING.
+    MOVE "T" TO WS-RR-OP
+    MOVE SPACES TO WS-CD
+    PERFORM CALL-RELREC
+    MOVE WS-RR-TS TO WS-TS.
+
+*> in: WS-RR-ID/FROM/TO/TS/JSON/JLEN (+ WS-FRAG)   out: MSG-REC, WS-RR-RC
+ENCODE-RECORD.
+    MOVE "E" TO WS-RR-OP
+    MOVE WS-ME TO WS-RR-FROM
+    MOVE WS-PEER TO WS-RR-TO
+    MOVE WS-TS TO WS-RR-TS
+    CALL "relrec" USING WS-RR-OP MSG-REC WS-RR-ID WS-RR-FROM WS-RR-TO
+                        WS-RR-TS WS-FRAG WS-RR-JLEN WS-CD WS-RR-TXT
+                        WS-RR-RC
+    END-CALL.
+
+*> in: MSG-REC   out: WS-RR-ID/FROM/TO/TS/JSON/JLEN, WS-RR-RC
+DECODE-RECORD.
+    MOVE "D" TO WS-RR-OP
+    PERFORM CALL-RELREC.
+
+CALL-RELREC.
+    CALL "relrec" USING WS-RR-OP MSG-REC WS-RR-ID WS-RR-FROM WS-RR-TO
+                        WS-RR-TS WS-RR-JSON WS-RR-JLEN WS-CD WS-RR-TXT
+                        WS-RR-RC
+    END-CALL.
 
 *> result = {content:[{type:text,text:<escaped SC>}],structuredContent:SC}
 TOOL-RESULT.
@@ -967,9 +994,10 @@ ESCAPE-SC.
     END-PERFORM.
 
 NUM-TO-TXT.
-    MOVE WS-NUM TO WS-NUM-ED
-    MOVE SPACES TO WS-NUM-TXT
-    MOVE FUNCTION TRIM(WS-NUM-ED) TO WS-NUM-TXT.
+    MOVE "N" TO WS-RR-OP
+    MOVE WS-NUM TO WS-RR-ID
+    PERFORM CALL-RELREC
+    MOVE WS-RR-TXT TO WS-NUM-TXT.
 
 *> ===================================================================
 *> FIND-KEY: thin wrapper over the jsonscan subprogram (src/jsonscan.cbl).
