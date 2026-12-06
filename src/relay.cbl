@@ -201,16 +201,16 @@ COPY "version.cpy".
 
 *> ---------------- observability (libobs) ----------------
 01 WS-TRACEPARENT              PIC X(64) VALUE SPACES.
-01 WS-TP-LEN                   BINARY-LONG VALUE 0.
+01 WS-TP-LEN                   PIC S9(9) COMP-5 VALUE 0.
 01 WS-OBS-KEY                  PIC X(32).
 01 WS-OBS-VAL                  PIC X(64).
-01 WS-OBS-LEN                  BINARY-LONG VALUE 0.
-01 WS-OBS-INT                  BINARY-LONG-LONG VALUE 0.
+01 WS-OBS-LEN                  PIC S9(9) COMP-5 VALUE 0.
+01 WS-OBS-INT                  PIC S9(18) COMP-5 VALUE 0.
 01 WS-OBS-CODE                 PIC X(32).
 01 WS-OBS-MSG                  PIC X(120).
-01 WS-OBS-MSGLEN               BINARY-LONG VALUE 0.
-01 WS-OBS-HTTP                 BINARY-LONG VALUE 0.
-01 WS-OBS-ERR                  BINARY-LONG VALUE 0.
+01 WS-OBS-MSGLEN               PIC S9(9) COMP-5 VALUE 0.
+01 WS-OBS-HTTP                 PIC S9(9) COMP-5 VALUE 0.
+01 WS-OBS-ERR                  PIC S9(9) COMP-5 VALUE 0.
 *> names and keys handed to C must be NUL-terminated
 01 WS-SP-SCAN                  PIC X(17) VALUE Z"relay.store.scan".
 01 WS-SP-APPEND                PIC X(19) VALUE Z"relay.store.append".

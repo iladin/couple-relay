@@ -40,7 +40,7 @@ repos:
         args: [-c, .yamllint.yml]
 
   - repo: https://github.com/editorconfig-checker/editorconfig-checker.python
-    rev: v3.2.1
+    rev: 3.11.1
     hooks:
       - id: editorconfig-checker
         # COBOL sources follow column rules, not editorconfig; site/ is generated style.
