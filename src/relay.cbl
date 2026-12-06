@@ -66,17 +66,13 @@ WORKING-STORAGE SECTION.
 *> ---------------- raw I/O via libc read/write ----------------
 01 WS-FD-IN                    PIC S9(9)  COMP-5 VALUE 0.
 01 WS-FD-OUT                   PIC S9(9)  COMP-5 VALUE 1.
-01 WS-N                        PIC S9(18) COMP-5.
-01 WS-RC                       PIC S9(18) COMP-5.
-01 WS-CH                       PIC X.
+01 WS-IO-OP                    PIC X.
 01 WS-CH2                      PIC X.
 01 WS-IN-EOF                   PIC X VALUE "N".
-01 WS-CRLF                     PIC XX VALUE X"0D0A".
 
 *> ---------------- HTTP request ----------------
 01 WS-LINE                     PIC X(8192).
-01 WS-LINE-LEN                 PIC 9(5).
-01 WS-LINE-DONE                PIC X.
+01 WS-LINE-LEN                 PIC S9(9) COMP-5.
 01 WS-HDRS-DONE                PIC X.
 01 WS-HDR-N                    PIC 9(4) VALUE 0.
 01 WS-HTTP-METHOD              PIC X(16).
@@ -91,22 +87,20 @@ WORKING-STORAGE SECTION.
 *> body buffer is a little larger than the cap so scans may peek past
 *> the end without ever leaving the field.
 01 WS-BODY                     PIC X(16400).
-01 WS-BODY-LEN                 PIC 9(7) VALUE 0.
+01 WS-BODY-LEN                 PIC S9(9) COMP-5 VALUE 0.
 
 *> ---------------- minimal JSON key lookup ----------------
 01 WS-KEY                      PIC X(32).
-01 WS-KEY-LEN                  PIC 99.
-01 WS-SCAN-FROM                PIC 9(7) VALUE 1.
+01 WS-KEY-LEN                  PIC S9(9) COMP-5.
+01 WS-SCAN-FROM                PIC S9(9) COMP-5 VALUE 1.
 01 WS-FOUND                    PIC X.
 01 WS-VAL                      PIC X(8000).
-01 WS-VAL-LEN                  PIC 9(7).
-01 WS-VAL-START                PIC 9(7).
+01 WS-VAL-LEN                  PIC S9(9) COMP-5.
+01 WS-VAL-START                PIC S9(9) COMP-5.
 *> S = string (raw, still JSON-escaped)  R = number/true/false/null
 *> O = object/array  X = malformed
 01 WS-VAL-TYPE                 PIC X.
-01 WS-SCAN-DONE                PIC X.
 01 WS-I                        PIC 9(7).
-01 WS-J                        PIC 9(7).
 01 WS-K                        PIC 9(7).
 01 WS-CTRL-CHARS               PIC X(32) VALUE
     X"000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F".
@@ -145,6 +139,16 @@ WORKING-STORAGE SECTION.
 01 WS-MATCH                    PIC X.
 01 WS-CD                       PIC X(21).
 01 WS-TS                       PIC X(25).
+*> relrec (src/record.cbl) interface
+01 WS-RR-OP                    PIC X.
+01 WS-RR-RC                    PIC S9(9) COMP-5.
+01 WS-RR-ID                    PIC S9(9) COMP-5.
+01 WS-RR-JLEN                  PIC S9(9) COMP-5.
+01 WS-RR-FROM                  PIC X(16).
+01 WS-RR-TO                    PIC X(16).
+01 WS-RR-TS                    PIC X(25).
+01 WS-RR-JSON                  PIC X(4600).
+01 WS-RR-TXT                   PIC X(9).
 
 *> ---------------- output ----------------
 01 WS-SC                       PIC X(100000).
@@ -152,16 +156,12 @@ WORKING-STORAGE SECTION.
 01 WS-SC-LEN                   PIC 9(7).
 01 WS-OUT                      PIC X(320000).
 01 WS-OP                       PIC 9(7).
-01 WS-OUT-LEN                  PIC 9(7) VALUE 0.
+01 WS-OUT-LEN                  PIC S9(9) COMP-5 VALUE 0.
 01 WS-RESP                     PIC X(320600).
-01 WS-RP                       PIC 9(7).
-01 WS-RESP-LEN                 PIC 9(7).
-01 WS-WP                       PIC 9(7).
-01 WS-CHUNK                    PIC X(4096).
+01 WS-RESP-LEN                 PIC S9(9) COMP-5.
 01 WS-STATUS                   PIC X(40).
 01 WS-EXTRA-HDR                PIC X(100).
-01 WS-NUM                      PIC 9(9).
-01 WS-NUM-ED                   PIC Z(8)9.
+01 WS-NUM                      PIC S9(9) COMP-5.
 01 WS-NUM-TXT                  PIC X(9).
 
 PROCEDURE DIVISION.
@@ -208,37 +208,13 @@ PARSE-CONF-LINE.
 *> ===================================================================
 *> HTTP request reading
 *> ===================================================================
-READ-BYTE.
-    MOVE 1 TO WS-N
-    CALL "read" USING BY VALUE WS-FD-IN
-                      BY REFERENCE WS-CH
-                      BY VALUE WS-N
-                RETURNING WS-RC
-    END-CALL.
-
+*> line reader lives in httpio (op "L"): WS-LINE / WS-LINE-LEN / WS-IN-EOF
 READ-LINE.
-    MOVE SPACES TO WS-LINE
-    MOVE 0 TO WS-LINE-LEN
-    MOVE "N" TO WS-LINE-DONE
-    PERFORM UNTIL WS-LINE-DONE = "Y"
-        PERFORM READ-BYTE
-        IF WS-RC NOT = 1
-            MOVE "Y" TO WS-LINE-DONE
-            MOVE "Y" TO WS-IN-EOF
-        ELSE
-            EVALUATE WS-CH
-                WHEN X"0A"
-                    MOVE "Y" TO WS-LINE-DONE
-                WHEN X"0D"
-                    CONTINUE
-                WHEN OTHER
-                    IF WS-LINE-LEN < 8192
-                        ADD 1 TO WS-LINE-LEN
-                        MOVE WS-CH TO WS-LINE(WS-LINE-LEN:1)
-                    END-IF
-            END-EVALUATE
-        END-IF
-    END-PERFORM.
+    MOVE "L" TO WS-IO-OP
+    CALL "httpio" USING WS-IO-OP WS-FD-IN WS-STATUS WS-EXTRA-HDR
+                        WS-LINE WS-LINE-LEN WS-RESP WS-RESP-LEN
+                        WS-IN-EOF
+    END-CALL.
 
 READ-REQUEST.
     PERFORM READ-LINE
@@ -269,16 +245,12 @@ READ-REQUEST.
     MOVE SPACES TO WS-BODY
     MOVE 0 TO WS-BODY-LEN
     IF WS-CLEN > 0 AND WS-CLEN <= WS-MAX-BODY
-        PERFORM VARYING WS-I FROM 1 BY 1
-                UNTIL WS-I > WS-CLEN OR WS-IN-EOF = "Y"
-            PERFORM READ-BYTE
-            IF WS-RC = 1
-                MOVE WS-CH TO WS-BODY(WS-I:1)
-                MOVE WS-I TO WS-BODY-LEN
-            ELSE
-                MOVE "Y" TO WS-IN-EOF
-            END-IF
-        END-PERFORM
+        MOVE "B" TO WS-IO-OP
+        MOVE WS-CLEN TO WS-LINE-LEN
+        CALL "httpio" USING WS-IO-OP WS-FD-IN WS-STATUS WS-EXTRA-HDR
+                            WS-BODY WS-LINE-LEN WS-RESP WS-BODY-LEN
+                            WS-IN-EOF
+        END-CALL
     END-IF.
 
 *> ===================================================================
@@ -328,13 +300,11 @@ IDENTIFY-CALLER.
     END-IF.
 
 SET-PLAIN-ERROR-BODY.
-    MOVE 1 TO WS-OP
-    STRING '{"error":"' DELIMITED BY SIZE
-           WS-STATUS DELIMITED BY "  "
-           '"}' DELIMITED BY SIZE
-           INTO WS-OUT WITH POINTER WS-OP
-    END-STRING
-    COMPUTE WS-OUT-LEN = WS-OP - 1.
+    MOVE "E" TO WS-IO-OP
+    CALL "httpio" USING WS-IO-OP WS-FD-OUT WS-STATUS WS-EXTRA-HDR
+                        WS-OUT WS-OUT-LEN WS-RESP WS-RESP-LEN
+                        WS-IN-EOF
+    END-CALL.
 
 *> ===================================================================
 *> JSON-RPC dispatch
@@ -694,16 +664,18 @@ DO-POST.
         COMPUTE WS-NEW-ID = WS-LAST-ID + 1
         PERFORM MAKE-TIMESTAMP
         MOVE SPACES TO MSG-REC
-        MOVE WS-NEW-ID TO MR-ID
-        MOVE WS-ME     TO MR-FROM
-        MOVE WS-PEER   TO MR-TO
-        MOVE WS-TS     TO MR-TS
-        COMPUTE MR-JLEN = WS-FRAG-P - 1
-        MOVE WS-FRAG   TO MR-JSON
-        OPEN EXTEND MSG-FILE
-        IF WS-MSG-ST(1:1) = "0"
-            WRITE MSG-REC
-            CLOSE MSG-FILE
+        MOVE WS-NEW-ID TO WS-RR-ID
+        COMPUTE WS-RR-JLEN = WS-FRAG-P - 1
+        PERFORM ENCODE-RECORD
+        MOVE "00" TO WS-MSG-ST
+        IF WS-RR-RC = 0
+            OPEN EXTEND MSG-FILE
+            IF WS-MSG-ST(1:1) = "0"
+                WRITE MSG-REC
+                CLOSE MSG-FILE
+            END-IF
+        ELSE
+            MOVE "99" TO WS-MSG-ST
         END-IF
         IF WS-MSG-ST(1:1) NOT = "0"
             MOVE SPACES TO WS-ERRTXT
@@ -788,7 +760,7 @@ DO-READ.
                 PERFORM MATCH-RECORD
                 IF WS-MATCH = "Y"
                     ADD 1 TO WS-MATCHES
-                    MOVE MR-ID TO WS-LAST-ID
+                    MOVE WS-RR-ID TO WS-LAST-ID
                 END-IF
         END-READ
         IF WS-MSG-ST(1:1) NOT = "0"
@@ -858,19 +830,20 @@ CHECK-DIGITS.
 
 MATCH-RECORD.
     MOVE "N" TO WS-MATCH
-    IF MR-ID IS NUMERIC AND MR-JLEN IS NUMERIC
-        IF MR-ID > WS-SINCE AND MR-JLEN > 0 AND MR-JLEN <= 4600
+    PERFORM DECODE-RECORD
+    IF WS-RR-RC = 0
+        IF WS-RR-ID > WS-SINCE
             EVALUATE WS-BOX
                 WHEN "inbox"
-                    IF MR-TO = WS-ME
+                    IF WS-RR-TO = WS-ME
                         MOVE "Y" TO WS-MATCH
                     END-IF
                 WHEN "sent"
-                    IF MR-FROM = WS-ME
+                    IF WS-RR-FROM = WS-ME
                         MOVE "Y" TO WS-MATCH
                     END-IF
                 WHEN OTHER
-                    IF MR-TO = WS-ME OR MR-FROM = WS-ME
+                    IF WS-RR-TO = WS-ME OR WS-RR-FROM = WS-ME
                         MOVE "Y" TO WS-MATCH
                     END-IF
             END-EVALUATE
@@ -883,18 +856,18 @@ EMIT-RECORD.
         END-STRING
     END-IF
     ADD 1 TO WS-EMITTED
-    MOVE MR-ID TO WS-NUM
+    MOVE WS-RR-ID TO WS-NUM
     PERFORM NUM-TO-TXT
     STRING '{"id":' DELIMITED BY SIZE
            WS-NUM-TXT DELIMITED BY SPACE
            ',"from":"' DELIMITED BY SIZE
-           MR-FROM DELIMITED BY SPACE
+           WS-RR-FROM DELIMITED BY SPACE
            '","to":"' DELIMITED BY SIZE
-           MR-TO DELIMITED BY SPACE
+           WS-RR-TO DELIMITED BY SPACE
            '","at":"' DELIMITED BY SIZE
-           MR-TS DELIMITED BY SPACE
+           WS-RR-TS DELIMITED BY SPACE
            '",' DELIMITED BY SIZE
-           MR-JSON(1:MR-JLEN) DELIMITED BY SIZE
+           WS-RR-JSON(1:WS-RR-JLEN) DELIMITED BY SIZE
            '}' DELIMITED BY SIZE
            INTO WS-SC WITH POINTER WS-SC-P
     END-STRING.
@@ -907,9 +880,11 @@ FIND-LAST-ID.
         READ MSG-FILE
             AT END MOVE "Y" TO WS-MSG-EOF
             NOT AT END
-                IF MR-ID IS NUMERIC
-                    IF MR-ID > WS-LAST-ID
-                        MOVE MR-ID TO WS-LAST-ID
+                PERFORM DECODE-RECORD
+                *> rc 2 = id fine, length field bad: still counts for ids
+                IF WS-RR-RC = 0 OR WS-RR-RC = 2
+                    IF WS-RR-ID > WS-LAST-ID
+                        MOVE WS-RR-ID TO WS-LAST-ID
                     END-IF
                 END-IF
         END-READ
@@ -920,19 +895,32 @@ FIND-LAST-ID.
     CLOSE MSG-FILE.
 
 MAKE-TIMESTAMP.
-    *> CURRENT-DATE = YYYYMMDDhhmmsscc+hhmm  ->  YYYY-MM-DDThh:mm:ss+hh:mm
-    MOVE FUNCTION CURRENT-DATE TO WS-CD
-    MOVE SPACES TO WS-TS
-    STRING WS-CD(1:4)  DELIMITED BY SIZE "-" DELIMITED BY SIZE
-           WS-CD(5:2)  DELIMITED BY SIZE "-" DELIMITED BY SIZE
-           WS-CD(7:2)  DELIMITED BY SIZE "T" DELIMITED BY SIZE
-           WS-CD(9:2)  DELIMITED BY SIZE ":" DELIMITED BY SIZE
-           WS-CD(11:2) DELIMITED BY SIZE ":" DELIMITED BY SIZE
-           WS-CD(13:2) DELIMITED BY SIZE
-           WS-CD(17:3) DELIMITED BY SIZE ":" DELIMITED BY SIZE
-           WS-CD(20:2) DELIMITED BY SIZE
-           INTO WS-TS
-    END-STRING.
+    MOVE "T" TO WS-RR-OP
+    MOVE SPACES TO WS-CD
+    PERFORM CALL-RELREC
+    MOVE WS-RR-TS TO WS-TS.
+
+*> in: WS-RR-ID/FROM/TO/TS/JSON/JLEN (+ WS-FRAG)   out: MSG-REC, WS-RR-RC
+ENCODE-RECORD.
+    MOVE "E" TO WS-RR-OP
+    MOVE WS-ME TO WS-RR-FROM
+    MOVE WS-PEER TO WS-RR-TO
+    MOVE WS-TS TO WS-RR-TS
+    CALL "relrec" USING WS-RR-OP MSG-REC WS-RR-ID WS-RR-FROM WS-RR-TO
+                        WS-RR-TS WS-FRAG WS-RR-JLEN WS-CD WS-RR-TXT
+                        WS-RR-RC
+    END-CALL.
+
+*> in: MSG-REC   out: WS-RR-ID/FROM/TO/TS/JSON/JLEN, WS-RR-RC
+DECODE-RECORD.
+    MOVE "D" TO WS-RR-OP
+    PERFORM CALL-RELREC.
+
+CALL-RELREC.
+    CALL "relrec" USING WS-RR-OP MSG-REC WS-RR-ID WS-RR-FROM WS-RR-TO
+                        WS-RR-TS WS-RR-JSON WS-RR-JLEN WS-CD WS-RR-TXT
+                        WS-RR-RC
+    END-CALL.
 
 *> result = {content:[{type:text,text:<escaped SC>}],structuredContent:SC}
 TOOL-RESULT.
@@ -969,148 +957,33 @@ ESCAPE-SC.
     END-PERFORM.
 
 NUM-TO-TXT.
-    MOVE WS-NUM TO WS-NUM-ED
-    MOVE SPACES TO WS-NUM-TXT
-    MOVE FUNCTION TRIM(WS-NUM-ED) TO WS-NUM-TXT.
+    MOVE "N" TO WS-RR-OP
+    MOVE WS-NUM TO WS-RR-ID
+    PERFORM CALL-RELREC
+    MOVE WS-RR-TXT TO WS-NUM-TXT.
 
 *> ===================================================================
-*> FIND-KEY: locate "key": at or after WS-SCAN-FROM and capture value.
-*> Not a full JSON parser: good enough for the MCP messages we accept.
+*> FIND-KEY: thin wrapper over the jsonscan subprogram (src/jsonscan.cbl).
+*> In: WS-KEY/WS-KEY-LEN, WS-SCAN-FROM.
+*> Out: WS-FOUND, WS-VAL-TYPE, WS-VAL-LEN, WS-VAL-START, WS-VAL.
 *> ===================================================================
 FIND-KEY.
-    MOVE "N" TO WS-FOUND
-    MOVE 0 TO WS-VAL-LEN WS-VAL-START
-    MOVE "X" TO WS-VAL-TYPE
-    MOVE WS-SCAN-FROM TO WS-I
-    PERFORM UNTIL WS-FOUND = "Y"
-                  OR WS-I + WS-KEY-LEN - 1 > WS-BODY-LEN
-        IF WS-BODY(WS-I:WS-KEY-LEN) = WS-KEY(1:WS-KEY-LEN)
-            MOVE "Y" TO WS-SCAN-DONE
-            IF WS-I > 1
-                IF WS-BODY(WS-I - 1:1) = "\"
-                    *> an escaped quote inside some string value
-                    MOVE "N" TO WS-SCAN-DONE
-                END-IF
-            END-IF
-            IF WS-SCAN-DONE = "Y"
-                COMPUTE WS-J = WS-I + WS-KEY-LEN
-                PERFORM SKIP-WS
-                IF WS-BODY(WS-J:1) = ":"
-                    ADD 1 TO WS-J
-                    PERFORM SKIP-WS
-                    PERFORM TAKE-VALUE
-                    MOVE "Y" TO WS-FOUND
-                END-IF
-            END-IF
-        END-IF
-        ADD 1 TO WS-I
-    END-PERFORM.
-
-SKIP-WS.
-    PERFORM UNTIL WS-J > WS-BODY-LEN
-                  OR (WS-BODY(WS-J:1) NOT = SPACE
-                      AND WS-BODY(WS-J:1) NOT = X"09"
-                      AND WS-BODY(WS-J:1) NOT = X"0A"
-                      AND WS-BODY(WS-J:1) NOT = X"0D")
-        ADD 1 TO WS-J
-    END-PERFORM.
-
-TAKE-VALUE.
-    MOVE WS-J TO WS-VAL-START
-    EVALUATE TRUE
-        WHEN WS-J > WS-BODY-LEN
-            MOVE "X" TO WS-VAL-TYPE
-        WHEN WS-BODY(WS-J:1) = '"'
-            ADD 1 TO WS-J
-            MOVE WS-J TO WS-K
-            MOVE "N" TO WS-SCAN-DONE
-            PERFORM UNTIL WS-SCAN-DONE = "Y" OR WS-J > WS-BODY-LEN
-                EVALUATE WS-BODY(WS-J:1)
-                    WHEN "\"
-                        ADD 2 TO WS-J
-                    WHEN '"'
-                        MOVE "Y" TO WS-SCAN-DONE
-                    WHEN OTHER
-                        ADD 1 TO WS-J
-                END-EVALUATE
-            END-PERFORM
-            IF WS-SCAN-DONE = "Y"
-                MOVE "S" TO WS-VAL-TYPE
-                COMPUTE WS-VAL-LEN = WS-J - WS-K
-                IF WS-VAL-LEN > 0 AND WS-VAL-LEN <= 8000
-                    MOVE WS-BODY(WS-K:WS-VAL-LEN) TO WS-VAL
-                END-IF
-            ELSE
-                MOVE "X" TO WS-VAL-TYPE
-            END-IF
-        WHEN WS-BODY(WS-J:1) = "{" OR WS-BODY(WS-J:1) = "["
-            MOVE "O" TO WS-VAL-TYPE
-        WHEN OTHER
-            MOVE WS-J TO WS-K
-            PERFORM UNTIL WS-J > WS-BODY-LEN
-                          OR WS-BODY(WS-J:1) = ","
-                          OR WS-BODY(WS-J:1) = "}"
-                          OR WS-BODY(WS-J:1) = "]"
-                          OR WS-BODY(WS-J:1) = SPACE
-                ADD 1 TO WS-J
-            END-PERFORM
-            MOVE "R" TO WS-VAL-TYPE
-            COMPUTE WS-VAL-LEN = WS-J - WS-K
-            IF WS-VAL-LEN > 0 AND WS-VAL-LEN <= 8000
-                MOVE WS-BODY(WS-K:WS-VAL-LEN) TO WS-VAL
-            END-IF
-    END-EVALUATE.
+    CALL "jsonscan" USING WS-BODY WS-BODY-LEN WS-KEY WS-KEY-LEN
+                          WS-SCAN-FROM WS-FOUND WS-VAL-TYPE
+                          WS-VAL-LEN WS-VAL-START WS-VAL
+    END-CALL.
 
 *> ===================================================================
 *> HTTP response
 *> ===================================================================
 SEND-RESPONSE.
-    MOVE WS-OUT-LEN TO WS-NUM
-    PERFORM NUM-TO-TXT
-    MOVE 1 TO WS-RP
-    STRING "HTTP/1.1 " DELIMITED BY SIZE
-           WS-STATUS DELIMITED BY "  "
-           WS-CRLF DELIMITED BY SIZE
-           "Content-Type: application/json" DELIMITED BY SIZE
-           WS-CRLF DELIMITED BY SIZE
-           "Content-Length: " DELIMITED BY SIZE
-           WS-NUM-TXT DELIMITED BY SPACE
-           WS-CRLF DELIMITED BY SIZE
-           "Cache-Control: no-store" DELIMITED BY SIZE
-           WS-CRLF DELIMITED BY SIZE
-           "Connection: close" DELIMITED BY SIZE
-           WS-CRLF DELIMITED BY SIZE
-           INTO WS-RESP WITH POINTER WS-RP
-    END-STRING
-    IF WS-EXTRA-HDR NOT = SPACES
-        STRING WS-EXTRA-HDR DELIMITED BY "  "
-               WS-CRLF DELIMITED BY SIZE
-               INTO WS-RESP WITH POINTER WS-RP
-        END-STRING
-    END-IF
-    STRING WS-CRLF DELIMITED BY SIZE INTO WS-RESP WITH POINTER WS-RP
-    END-STRING
-    IF WS-OUT-LEN > 0
-        STRING WS-OUT(1:WS-OUT-LEN) DELIMITED BY SIZE
-               INTO WS-RESP WITH POINTER WS-RP
-        END-STRING
-    END-IF
-    COMPUTE WS-RESP-LEN = WS-RP - 1
-    MOVE 1 TO WS-WP
-    PERFORM UNTIL WS-WP > WS-RESP-LEN
-        COMPUTE WS-N = WS-RESP-LEN - WS-WP + 1
-        IF WS-N > 4096
-            MOVE 4096 TO WS-N
-        END-IF
-        MOVE WS-RESP(WS-WP:WS-N) TO WS-CHUNK
-        CALL "write" USING BY VALUE WS-FD-OUT
-                           BY REFERENCE WS-CHUNK
-                           BY VALUE WS-N
-                     RETURNING WS-RC
-        END-CALL
-        IF WS-RC <= 0
-            COMPUTE WS-WP = WS-RESP-LEN + 1
-        ELSE
-            ADD WS-RC TO WS-WP
-        END-IF
-    END-PERFORM.
+    MOVE "R" TO WS-IO-OP
+    CALL "httpio" USING WS-IO-OP WS-FD-OUT WS-STATUS WS-EXTRA-HDR
+                        WS-OUT WS-OUT-LEN WS-RESP WS-RESP-LEN
+                        WS-IN-EOF
+    END-CALL
+    MOVE "W" TO WS-IO-OP
+    CALL "httpio" USING WS-IO-OP WS-FD-OUT WS-STATUS WS-EXTRA-HDR
+                        WS-RESP WS-RESP-LEN WS-OUT WS-OUT-LEN
+                        WS-IN-EOF
+    END-CALL.
