@@ -1,0 +1,67 @@
+name: container
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - docker/**
+      - src/**
+      - Makefile
+      - deploy/compose*.yaml
+      - .github/workflows/container.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # SHA-256 WORKAROUND (see docs/PACKAGING.md): actions/checkout's git fetch fails on
+  # the bare runner for this SHA-256 repo. Check out inside a git-less container
+  # (REST tarball fallback) and hand the tree to docker jobs as an artifact.
+  source:
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    steps:
+      - name: Install tar (no git on purpose)
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates tar gzip
+      - uses: actions/checkout@v4 # v4 verified-by-convention; pin to SHA later
+      - name: Pack source
+        run: tar -czf /tmp/source.tgz --exclude=.git .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source
+          path: /tmp/source.tgz
+          retention-days: 1
+
+  image:
+    needs: source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: source
+      - name: Unpack source
+        run: tar -xzf source.tgz && rm source.tgz
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          push: false
+          tags: couple-relay:pr
+          build-args: |
+            VERSION=pr-${{ github.event.number }}
+            REVISION=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test
+        run: docker/smoke.sh couple-relay:pr
+      - name: Compose file parses
+        run: |
+          printf 'RELAY_NAME_A=a\nRELAY_TOKEN_A=x\nRELAY_NAME_B=b\nRELAY_TOKEN_B=y\n' > deploy/.env
+          docker compose -f deploy/compose.yaml config -q
+          docker compose -f deploy/compose.yaml -f deploy/compose.observability.yaml config -q
