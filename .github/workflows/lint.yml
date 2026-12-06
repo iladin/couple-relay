@@ -1,0 +1,37 @@
+name: lint
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pre-commit:
+    runs-on: ubuntu-latest
+    # Container without git: this repo uses SHA-256 objects, which the bare
+    # runner's git fetch can't resolve. With no git installed, actions/checkout
+    # falls back to the REST API tarball (same pattern as ci.yml).
+    container: ubuntu:24.04
+    steps:
+      - name: Install tools
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            python3 python3-pip ca-certificates curl
+          pip install --break-system-packages pre-commit
+      - uses: actions/checkout@v4
+      - name: Install git and initialize a throwaway repo for pre-commit
+        # pre-commit needs a git work tree and clones hook repos with git. The
+        # checkout is done, so installing git now is safe. Hooks run against
+        # the working files, not history, via --files.
+        run: |
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git init -q
+          git add -A
+      - name: Run pre-commit
+        run: pre-commit run --all-files --show-diff-on-failure

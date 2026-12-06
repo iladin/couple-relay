@@ -1,0 +1,27 @@
+name: Bug report
+description: Something behaves differently than documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: Include the request you sent and the response you got. Redact tokens and note text.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: A failing `tests/run-tests.sh` check is ideal.
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      description: Compiler and version (for example gcobol 15.1 or GnuCOBOL 3.2), OS, how you run it (socat, systemd).

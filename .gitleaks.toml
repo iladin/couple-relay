@@ -1,0 +1,11 @@
+title = "couple-relay gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures and examples use obviously fake tokens."
+paths = [
+  '''tests/run-tests\.sh''',
+  '''relay\.conf\.example''',
+]
