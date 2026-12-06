@@ -1,0 +1,41 @@
+[Unit]
+Description=couple-relay MCP request handler (%i)
+Documentation=https://github.com/iladin/couple-relay/blob/main/docs/PACKAGING.md
+
+[Service]
+# One instance per accepted connection. stdin/stdout are the TCP socket.
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+DynamicUser=yes
+# StateDirectory=couple-relay -> /var/lib/couple-relay, owned by the dynamic user.
+# Put relay.conf there (mode 0600, readable by the dynamic user: see docs/PACKAGING.md).
+StateDirectory=couple-relay
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/couple-relay
+# flock serializes concurrent connections on the store, as in run.sh. The lock
+# file lives in the state directory, which every instance shares.
+ExecStart=/usr/bin/flock /var/lib/couple-relay/relay.lock /opt/couple-relay/relay
+# Equivalent of socat's -T 30 idle timeout.
+RuntimeMaxSec=30
+TimeoutStopSec=5
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=false
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=false
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+UMask=0077
+# libgcobol from a source build? Uncomment and adjust:
+#Environment=LD_LIBRARY_PATH=/usr/local/gcc-15.1.0/lib64

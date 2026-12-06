@@ -1,0 +1,12 @@
+[Unit]
+Description=couple-relay MCP socket (per-connection activation)
+
+[Socket]
+ListenStream=127.0.0.1:8787
+Accept=yes
+# Cap concurrent connections; excess are refused instead of piling up processes.
+MaxConnections=64
+MaxConnectionsPerSource=32
+
+[Install]
+WantedBy=sockets.target
