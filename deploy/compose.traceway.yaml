@@ -44,7 +44,9 @@ services:
       - "127.0.0.1:${TRACEWAY_PORT:-8080}:80"
     mem_limit: 1g
     cap_drop: [ALL]
-    cap_add: [NET_BIND_SERVICE]
+    # Traceway runs as root but without DAC_OVERRIDE, so it can read the mode-600
+    # bootstrap file you own only with DAC_READ_SEARCH (read access, no writes).
+    cap_add: [NET_BIND_SERVICE, DAC_READ_SEARCH]
     security_opt:
       - no-new-privileges:true
     restart: unless-stopped
