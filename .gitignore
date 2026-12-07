@@ -17,3 +17,4 @@ coverage-html/
 # deployment secrets
 deploy/.env
 .env
+deploy/traceway/

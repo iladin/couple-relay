@@ -280,3 +280,42 @@ Measured with `scripts/obs-bench.sh` on the 2-CPU development box while two othe
 | read | OTLP + Sentry DSN (no errors) | 12.0 | 16.7 | 12.5 | 16.3 | +11.3 |
 
 Against ADR-001's budget (enabled overhead p95 under 15 ms over baseline): the worst cell, OTLP plus Sentry on `read_messages`, adds 11.3 ms at p95, so the budget holds with about 3.7 ms of headroom, on a busy machine. Median overhead is about 5 to 8 ms. The no-op path (libobs linked, nothing configured) costs about 0.7 to 1.1 ms median and 1.5 to 2 ms at p95 (loading `libobs.so` and `libstdc++`), which is small but not zero; the stub build costs nothing. A dead collector (connection refused) adds about 7 ms and never more than the 250 ms exporter cap; the integration test asserts under 300 ms, and a collector that accepts and never answers stays under 1 s per request (measured about 270 ms).
+
+## Self-hosted backend: Traceway
+
+[Traceway](https://github.com/tracewayapp/traceway) (MIT, Go, single container with
+SQLite) takes OTLP traces and turns OpenTelemetry `exception` span events into grouped
+issues. The relay already emits one for every `obs_error`, so a single Traceway gives
+you traces and error tracking with no `SENTRY_DSN`.
+
+```sh
+scripts/setup-traceway.sh --email you@example.com   # bootstrap file + TRACEWAY_* in deploy/.env
+docker compose -f deploy/compose.yaml -f deploy/compose.traceway.yaml up -d
+```
+
+Sign in at `http://127.0.0.1:8080` with that email. The project `couple-relay` and its
+token come from `deploy/traceway/bootstrap.yaml` (gitignored, mode 600). Traceway reads
+that file only on its first start, while its database is empty.
+
+To run Traceway on another machine (a homelab box), start it there from the same
+overlay, set `TRACEWAY_URL=http://<host>:8080` in the relay's `deploy/.env`, and start
+only the relay: `docker compose -f deploy/compose.yaml -f deploy/compose.traceway.yaml up -d relay`.
+
+The overlay sets `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` to `<TRACEWAY_URL>/api/otel/v1/traces`
+and `OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer <token>`. The OpenTelemetry C++
+SDK reads the header variable itself, and spaces in it work unencoded or as `%20`.
+`OBS_EXPORT_TIMEOUT_MS=200` bounds what a down Traceway can cost a request.
+
+`tests/integration/traceway-smoke.sh <image:tag>` brings the overlay up against a real
+Traceway and checks the following through Traceway's own API. CI runs it in the
+`container` workflow.
+- The bootstrap owner can sign in.
+- The project token is accepted.
+- `POST /mcp/{token}` is listed as an endpoint.
+- A forced storage fault appears as an issue.
+- No message text or token appears in anything Traceway shows.
+
+Limits: COBOL errors carry a code and a fixed message, not a stack trace, so issues
+group by error code. The image is pinned (`v2.1.4-sqlite`), and Dependabot proposes
+upgrades. Traceway is young and fast-moving, so read its release notes and back up
+the `traceway-data` volume before upgrading.
