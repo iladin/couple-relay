@@ -36,21 +36,20 @@ RUN if [ "$OBS" = 1 ]; then make OBS=1 COBOL=gcobol-16 VERSION="$VERSION" OBS_JO
  && ldd ./relay | awk '/libgcobol|libquadmath/ {print $3}' | xargs -r -I{} cp -L {} /out/lib/ \
  && test -n "$(ls /out/lib)" \
  && cp relay /out/app/relay \
- && : > /out/runtime-pkgs.txt \
  && if [ "$OBS" = 1 ]; then \
       # relay is linked with rpath $ORIGIN and $ORIGIN/lib: ship the shim next to it.
       cp build/obs/libobs.so build/obs/libobs_backend.so /out/app/ \
-      # The shim's non-base shared libraries (libcurl, libssl, libprotobuf, ...) are
-      # installed in the runtime stage from their Debian packages, found with
-      # dpkg -S on the ldd output (no guessing of t64 / soversion package names).
-      # libgcobol/libquadmath are copied above; libobs*.so are not packaged.
-      && for f in /out/app/relay /out/app/libobs.so /out/app/libobs_backend.so; do \
-           LD_LIBRARY_PATH=/out/app ldd "$f" | awk '$3 ~ /^\// {print $3}'; \
-         done | sort -u | grep -Ev 'libgcobol|libquadmath|/out/app/' \
-         | while read -r lib; do dpkg -S "$(readlink -f "$lib")" 2>/dev/null || dpkg -S "$lib" 2>/dev/null || true; done \
-         | sed 's/: .*//; s/, /\n/g' | sed 's/:[a-z0-9]*$//' | sort -u > /out/runtime-pkgs.txt \
       && ! LD_LIBRARY_PATH=/out/app ldd /out/app/libobs_backend.so | grep 'not found'; \
-    fi
+    fi \
+ # Non-base shared libraries (libgcobol itself needs libxml2 and friends; the shim adds
+ # libcurl, libssl, libprotobuf, ...) are installed in the runtime stage from their
+ # Debian packages, found with dpkg -S on the ldd output (no guessing of t64 or soversion
+ # package names). libgcobol/libquadmath are copied above; libobs*.so are not packaged.
+ && for f in /out/app/*; do \
+      LD_LIBRARY_PATH=/out/app ldd "$f" 2>/dev/null | awk '$3 ~ /^\// {print $3}'; \
+    done | sort -u | grep -Ev 'libgcobol|libquadmath|/out/app/' \
+    | while read -r lib; do dpkg -S "$(readlink -f "$lib")" 2>/dev/null || dpkg -S "$lib" 2>/dev/null || true; done \
+    | sed 's/: .*//; s/, /\n/g' | sed 's/:[a-z0-9]*$//' | sort -u > /out/runtime-pkgs.txt
 
 # -------------------------------------------------------------- runtime stage
 FROM ubuntu:${UBUNTU_TAG} AS runtime
@@ -77,7 +76,7 @@ RUN apt-get update -qq \
 
 COPY --from=build /out/lib/ /usr/local/lib/
 COPY --from=build /out/runtime-pkgs.txt /tmp/runtime-pkgs.txt
-# Runtime packages the shim needs (empty for OBS=0). Already-installed ones are no-ops.
+# Runtime packages the binary needs beyond the base image (libxml2 for libgcobol, plus the shim's). Already-installed ones are no-ops.
 RUN ldconfig \
  && if [ -s /tmp/runtime-pkgs.txt ]; then \
       apt-get update -qq \
