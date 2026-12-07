@@ -74,20 +74,19 @@ jobs:
         run: OBS_EXPECT=1 docker/smoke.sh couple-relay:pr
       - name: Traceway end to end (compose overlay, real Traceway)
         run: tests/integration/traceway-smoke.sh couple-relay:pr
-      - name: Export the image for an offline install (manual runs only)
+      - name: Homelab install bundle (manual runs only)
         if: github.event_name == 'workflow_dispatch'
         run: |
           docker tag couple-relay:pr "couple-relay:$RELAY_VERSION"
           docker save "couple-relay:$RELAY_VERSION" | gzip -1 > couple-relay-image.tar.gz
           printf '%s\n' "$RELAY_VERSION" > couple-relay-image.version
-          ls -la couple-relay-image.*
+          scripts/make-homelab-bundle.sh couple-relay-image.tar.gz couple-relay-image.version couple-relay-homelab
+          rm -f couple-relay-image.tar.gz
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: github.event_name == 'workflow_dispatch'
         with:
-          name: couple-relay-image
-          path: |
-            couple-relay-image.tar.gz
-            couple-relay-image.version
+          name: couple-relay-homelab
+          path: couple-relay-homelab/
           retention-days: 7
       - name: Build lean image (OBS=0; no push)
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2

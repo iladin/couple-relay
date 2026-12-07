@@ -113,11 +113,11 @@ For a Docker host that should not compile OpenTelemetry itself (a small homelab 
 
 1. Run the `container` workflow by hand (Actions → container → Run workflow). It
    builds the telemetry image, runs the smoke tests, and uploads the
-   `couple-relay-image` artifact.
-2. `scripts/make-homelab-bundle.sh couple-relay-image.tar.gz couple-relay-image.version out/`
-   packs that image, the source tree and `install.sh` into `out/`.
-3. Copy `out/` to the Docker host and run `bash install.sh` there as root or a member
-   of the docker group.
+   `couple-relay-homelab` artifact: the image, the source tree, `install.sh` and
+   `SHA256SUMS`. To build the same bundle locally from an exported image, run
+   `scripts/make-homelab-bundle.sh`.
+2. Download and unzip the artifact, copy the folder to the Docker host, and run
+   `bash install.sh` there as root or a member of the docker group.
 
 `install.sh` unpacks everything to `/opt/couple-relay` and loads the image. On the
 first run it asks for:
