@@ -17,7 +17,7 @@ cd "$(dirname "$0")/.."
 
 COBOL="${COBOL:-gcobol}"
 if [ -z "${GCOV:-}" ]; then
-    # gcobol-15 -> gcov-15; /x/bin/gcobol -> /x/bin/gcov
+    # gcobol-16 -> gcov-16; /x/bin/gcobol -> /x/bin/gcov
     cob_path="$(command -v "$COBOL")"
     cand="$(dirname "$cob_path")/gcov${COBOL##*gcobol}"
     if [ -x "$cand" ]; then GCOV="$cand"; else GCOV=gcov; fi

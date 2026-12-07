@@ -15,8 +15,14 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 # Exceptions are on so subscript/ref-mod/size violations abort (SIGABRT) and
 # become crashes AFL++ can see. See docs/FUZZING.md.
-"$COBOL" -fcobol-exceptions=EC-ALL -fplugin="$AFL/afl-gcc-pass.so" \
-    -o "$OUT/relay-afl" "$ROOT/src/relay.cbl" "$AFL/afl-compiler-rt.o"
+TREE="$OUT/tree"
+rm -rf "$TREE"
+mkdir -p "$TREE"
+cp -r "$ROOT/Makefile" "$ROOT/src" "$ROOT/scripts" "$TREE/"
+make -s -C "$TREE" relay COBOL="$COBOL" \
+    COBFLAGS="-fcobol-exceptions=EC-ALL -fplugin=$AFL/afl-gcc-pass.so" \
+    OBS_LINK="$AFL/afl-compiler-rt.o"
+cp "$TREE/relay" "$OUT/relay-afl"
 AFL_PATH="$AFL" "$AFL/afl-gcc-fast" -O2 -o "$OUT/afl-wrapper" "$HERE/afl-wrapper.c"
 # Seed relay.dat with a few real records so read paths have data to parse.
 T="$(mktemp -d)"

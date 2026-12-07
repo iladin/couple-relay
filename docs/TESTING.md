@@ -11,7 +11,7 @@ Three layers, all run against a real server process over HTTP.
 ## Coverage
 
 ```sh
-scripts/coverage.sh        # COBOL=gcobol-15 GCOV=gcov-15 to pick a toolchain
+scripts/coverage.sh        # COBOL=gcobol-16 GCOV=gcov-16 to pick a toolchain
 ```
 
 It builds with `make COBFLAGS="--coverage -O0 -g"`, runs the end-to-end suite, then runs gcovr over the `.gcda`/`.gcno` files. Outputs in the repo root: `coverage.xml` (Cobertura), `coverage.txt`, `coverage-html/index.html`. It exits non-zero when line coverage is below `scripts/coverage-threshold`.
@@ -28,4 +28,4 @@ See `tests/conformance/README.md` for the scenarios run and skipped. Expected fa
 
 ## CI
 
-`.github/workflows/ci.yml` has four jobs: gcobol 15 and 16 (build and e2e), GnuCOBOL (build and e2e), `coverage` (runs `scripts/coverage.sh`, writes the summary to the job summary, uploads `coverage.xml` and `coverage-html` as artifacts, and uploads to Codecov only when the `CODECOV_TOKEN` secret exists) and `conformance` (builds with gcobol 15 and runs the conformance suite). Jobs run in plain Ubuntu containers without git, because the repo uses SHA-256 git objects.
+`.github/workflows/ci.yml` has four jobs: gcobol 16 and 16 (build and e2e), GnuCOBOL (build and e2e), `coverage` (runs `scripts/coverage.sh`, writes the summary to the job summary, uploads `coverage.xml` and `coverage-html` as artifacts, and uploads to Codecov only when the `CODECOV_TOKEN` secret exists) and `conformance` (builds with gcobol 16 and runs the conformance suite). Jobs run in plain Ubuntu containers without git, because the repo uses SHA-256 git objects.

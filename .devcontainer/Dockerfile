@@ -4,7 +4,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update -qq \
     && apt-get install -y -qq --no-install-recommends \
-        gcobol gcobol-15 make socat jq curl util-linux ca-certificates \
+        gcobol gcobol-16 make socat jq curl util-linux ca-certificates \
         gcovr shellcheck git sudo \
     && rm -rf /var/lib/apt/lists/*
 

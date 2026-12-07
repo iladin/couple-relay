@@ -1,5 +1,5 @@
 # couple-relay: docker compose -f deploy/compose.yaml up -d
-# Needs deploy/.env (copy deploy/.env.example text from docs/PACKAGING.md) with
+# Needs deploy/.env: run scripts/setup-deploy.sh --host <your-hostname> (or copy deploy/.env.example) with
 # RELAY_NAME_A, RELAY_TOKEN_A, RELAY_NAME_B, RELAY_TOKEN_B.
 # Public access: docker compose -f deploy/compose.yaml --profile tunnel up -d  (needs TUNNEL_TOKEN)
 name: couple-relay

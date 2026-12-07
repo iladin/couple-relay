@@ -16,10 +16,17 @@ BIN="$OUT/relay-hardened"
 FAIL=0
 
 echo "== build with -fcobol-exceptions=EC-ALL ($COBOL)"
-"$COBOL" -fcobol-exceptions=EC-ALL -o "$BIN" "$ROOT/src/relay.cbl" || {
+# Build through the Makefile in a scratch copy so all sources, the generated
+# version copybook and the obs stub are included and the repo stays clean.
+TREE="$OUT/tree"
+rm -rf "$TREE"
+mkdir -p "$TREE"
+cp -r "$ROOT/Makefile" "$ROOT/src" "$ROOT/scripts" "$TREE/"
+make -s -C "$TREE" relay COBOL="$COBOL" COBFLAGS="-fcobol-exceptions=EC-ALL" >&2 || {
     echo "build failed"
     exit 2
 }
+cp "$TREE/relay" "$BIN"
 
 if [ -z "${SKIP_E2E:-}" ]; then
     echo "== end-to-end suite against hardened build"

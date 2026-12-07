@@ -1,6 +1,6 @@
        >>SOURCE FORMAT IS FREE
 *> ===================================================================
-*> couple-relay : a tiny MCP server written in COBOL (gcobol / GCC 15)
+*> couple-relay : a tiny MCP server written in COBOL (gcobol / GCC 16)
 *>
 *> Speaks MCP "Streamable HTTP" in stateless JSON mode: every request
 *> is one HTTP POST carrying one JSON-RPC message, answered with one

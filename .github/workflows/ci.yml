@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        gcc: ["15", "16"]
+        gcc: ["16"]
     steps:
       - name: Install toolchain
         run: |
@@ -54,7 +54,7 @@ jobs:
         run: tests/run-tests.sh ./relay
 
   coverage:
-    name: coverage (gcobol 15)
+    name: coverage (gcobol 16)
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     env:
@@ -64,13 +64,13 @@ jobs:
         run: |
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-            gcobol-15 gcc-15 gcovr make socat jq curl util-linux ca-certificates
+            gcobol-16 gcc-16 gcovr make socat jq curl util-linux ca-certificates
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Coverage
         run: scripts/coverage.sh
         env:
-          COBOL: gcobol-15
-          GCOV: gcov-15
+          COBOL: gcobol-16
+          GCOV: gcov-16
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
@@ -89,7 +89,7 @@ jobs:
           fail_ci_if_error: false
 
   conformance:
-    name: MCP conformance (gcobol 15)
+    name: MCP conformance (gcobol 16)
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     steps:
@@ -97,10 +97,10 @@ jobs:
         run: |
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-            gcobol-15 make socat jq curl util-linux ca-certificates nodejs npm
+            gcobol-16 make socat jq curl util-linux ca-certificates nodejs npm
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build
-        run: make COBOL=gcobol-15
+        run: make COBOL=gcobol-16
       - name: Conformance suite
         run: tests/conformance/run.sh ./relay
 
@@ -109,7 +109,7 @@ jobs:
   # runs (REST tarball fallback), git installed AFTER checkout because CMake
   # FetchContent clones the SDKs with it.
   obs:
-    name: obs shim build + ctest (gcobol 15)
+    name: obs shim build + ctest (gcobol 16)
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     timeout-minutes: 45
@@ -120,7 +120,7 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             cmake g++ make pkg-config libgtest-dev libcurl4-openssl-dev libssl-dev \
             libprotobuf-dev protobuf-compiler python3 jq socat curl util-linux \
-            gcobol gcobol-15 ca-certificates
+            gcobol gcobol-16 ca-certificates
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install git (after checkout; FetchContent needs it)
         run: |
@@ -140,7 +140,7 @@ jobs:
 
   # The COBOL server linked against libobs, plus the end-to-end telemetry tests.
   obs-integration:
-    name: obs integration (make OBS=1, gcobol 15)
+    name: obs integration (make OBS=1, gcobol 16)
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     timeout-minutes: 45
@@ -151,7 +151,7 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             cmake g++ make pkg-config libcurl4-openssl-dev libssl-dev \
             libprotobuf-dev protobuf-compiler python3 jq socat curl util-linux \
-            gcobol gcobol-15 ca-certificates
+            gcobol gcobol-16 ca-certificates
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install git (after checkout; FetchContent needs it)
         run: |
@@ -163,8 +163,8 @@ jobs:
           path: build/obs/_deps
           key: obs-integration-deps-${{ runner.os }}-${{ hashFiles('obs/CMakeLists.txt') }}
       - name: Build relay with the shim
-        run: make OBS=1 COBOL=gcobol-15 OBS_JOBS="$(nproc)"
+        run: make OBS=1 COBOL=gcobol-16 OBS_JOBS="$(nproc)"
       - name: End-to-end telemetry tests
         run: tests/integration/obs-test.sh ./relay
       - name: Regular test suite against the OBS=1 build
-        run: OBS=1 COBOL=gcobol-15 make test
+        run: OBS=1 COBOL=gcobol-16 make test
