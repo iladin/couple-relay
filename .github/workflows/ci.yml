@@ -28,7 +28,7 @@ jobs:
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             gcobol-${{ matrix.gcc }} make socat jq curl util-linux ca-certificates
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build
         run: make COBOL=gcobol-${{ matrix.gcc }}
       - name: Test
@@ -47,7 +47,7 @@ jobs:
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             gnucobol make socat jq curl util-linux ca-certificates
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build
         run: make gnucobol
       - name: Test
@@ -65,13 +65,13 @@ jobs:
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             gcobol-16 gcc-16 gcovr make socat jq curl util-linux ca-certificates
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Coverage
         run: scripts/coverage.sh
         env:
           COBOL: gcobol-16
           GCOV: gcov-16
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: coverage
@@ -82,7 +82,7 @@ jobs:
           if-no-files-found: warn
       - name: Upload to Codecov
         if: env.CODECOV_TOKEN != ''
-        uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5.5.5
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: coverage.xml
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -98,7 +98,7 @@ jobs:
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
             gcobol-16 make socat jq curl util-linux ca-certificates nodejs npm
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build
         run: make COBOL=gcobol-16
       - name: Conformance suite
@@ -121,13 +121,13 @@ jobs:
             cmake g++ make pkg-config libgtest-dev libcurl4-openssl-dev libssl-dev \
             libprotobuf-dev protobuf-compiler python3 jq socat curl util-linux \
             gcobol gcobol-16 ca-certificates
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install git (after checkout; FetchContent needs it)
         run: |
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Cache FetchContent dependencies
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/obs/_deps
           key: obs-deps-${{ runner.os }}-${{ hashFiles('obs/CMakeLists.txt') }}
@@ -152,13 +152,13 @@ jobs:
             cmake g++ make pkg-config libcurl4-openssl-dev libssl-dev \
             libprotobuf-dev protobuf-compiler python3 jq socat curl util-linux \
             gcobol gcobol-16 ca-certificates
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install git (after checkout; FetchContent needs it)
         run: |
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends git
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Cache FetchContent dependencies
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/obs/_deps
           key: obs-integration-deps-${{ runner.os }}-${{ hashFiles('obs/CMakeLists.txt') }}
