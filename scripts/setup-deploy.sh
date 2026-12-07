@@ -16,29 +16,65 @@ TUNNEL_TOKEN="${TUNNEL_TOKEN:-}" SENTRY_DSN="${SENTRY_DSN:-}"
 usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
 while [ $# -gt 0 ]; do
     case "$1" in
-    --host) HOST="${2:?}"; shift 2 ;;
-    --tunnel-token) TUNNEL_TOKEN="${2:?}"; shift 2 ;;
-    --sentry-dsn) SENTRY_DSN="${2:?}"; shift 2 ;;
-    --name-a) NAME_A="${2:?}"; shift 2 ;;
-    --name-b) NAME_B="${2:?}"; shift 2 ;;
-    --force) FORCE=1; shift ;;
-    -h | --help) usage; exit 0 ;;
-    *) echo "unknown option: $1" >&2; exit 64 ;;
+    --host)
+        HOST="${2:?}"
+        shift 2
+        ;;
+    --tunnel-token)
+        TUNNEL_TOKEN="${2:?}"
+        shift 2
+        ;;
+    --sentry-dsn)
+        SENTRY_DSN="${2:?}"
+        shift 2
+        ;;
+    --name-a)
+        NAME_A="${2:?}"
+        shift 2
+        ;;
+    --name-b)
+        NAME_B="${2:?}"
+        shift 2
+        ;;
+    --force)
+        FORCE=1
+        shift
+        ;;
+    -h | --help)
+        usage
+        exit 0
+        ;;
+    *)
+        echo "unknown option: $1" >&2
+        exit 64
+        ;;
     esac
 done
-[ -n "$HOST" ] || { echo "--host is required (your public hostname, e.g. relay.example.com)" >&2; exit 64; }
+[ -n "$HOST" ] || {
+    echo "--host is required (your public hostname, e.g. relay.example.com)" >&2
+    exit 64
+}
 case "$HOST" in
-*[!a-zA-Z0-9.-]* | .* | *. | "") echo "invalid hostname: $HOST" >&2; exit 64 ;;
+*[!a-zA-Z0-9.-]* | .* | *. | "")
+    echo "invalid hostname: $HOST" >&2
+    exit 64
+    ;;
 esac
 for n in "$NAME_A" "$NAME_B"; do
-    [[ "$n" =~ ^[a-z]{1,16}$ ]] || { echo "names must be 1-16 lowercase letters: $n" >&2; exit 64; }
+    [[ "$n" =~ ^[a-z]{1,16}$ ]] || {
+        echo "names must be 1-16 lowercase letters: $n" >&2
+        exit 64
+    }
 done
 OUT=deploy/.env
 if [ -e "$OUT" ] && [ "$FORCE" != 1 ]; then
     echo "$OUT exists; refusing to overwrite (it would rotate your tokens). Use --force." >&2
     exit 73
 fi
-command -v openssl >/dev/null || { echo "openssl is required" >&2; exit 69; }
+command -v openssl >/dev/null || {
+    echo "openssl is required" >&2
+    exit 69
+}
 TA=$(openssl rand -hex 24) TB=$(openssl rand -hex 24)
 umask 077
 {

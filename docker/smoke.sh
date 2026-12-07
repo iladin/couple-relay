@@ -43,6 +43,13 @@ for _ in $(seq 1 30); do
     rpc "$TA" '{"jsonrpc":"2.0","id":1,"method":"ping"}' >/dev/null 2>&1 && break
     sleep 1
 done
+if ! rpc "$TA" '{"jsonrpc":"2.0","id":1,"method":"ping"}' >/dev/null 2>&1; then
+    echo "--- server did not answer; container diagnostics ---"
+    docker logs "$NAME" 2>&1 | tail -30 || true
+    docker exec "$NAME" sh -c 'ldd /app/relay; ls -la /app /data' 2>&1 | tail -30 || true
+    printf 'POST /mcp/%s HTTP/1.1\r\nContent-Length: 40\r\n\r\n{"jsonrpc":"2.0","id":1,"method":"ping"}' "$TA" |
+        docker exec -i -w /data "$NAME" /app/relay 2>&1 | head -5 || true
+fi
 R=$(rpc "$TA" '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}')
 check initialize "$R" '.result.serverInfo.name == "couple-relay"'
 R=$(rpc "$TA" '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"post_message","arguments":{"message":"smoke test note"}}}')
