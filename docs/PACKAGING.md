@@ -4,7 +4,7 @@ Covers Phase 4 and Phase 5 option A of [MODERNIZATION.md](MODERNIZATION.md).
 
 ## Container image
 
-`Dockerfile` is multi-stage. The build stage (`ubuntu:26.04`, `gcobol gcobol-15 make`, plus `cmake g++ git libcurl4-openssl-dev libssl-dev libprotobuf-dev protobuf-compiler` when `OBS=1`) runs `make`, then copies the `libgcobol` runtime libraries the binary links against. The runtime stage has `socat`, `util-linux` (flock) and `ca-certificates`, runs as uid 10001, and keeps all state in `/data` (`relay.conf`, `relay.dat`, `relay.lock`). Copying `libgcobol` from the build stage avoids depending on the runtime package name.
+`Dockerfile` is multi-stage. The build stage (`ubuntu:26.04`, `gcobol gcobol-16 make`, plus `cmake g++ git libcurl4-openssl-dev libssl-dev libprotobuf-dev protobuf-compiler` when `OBS=1`) runs `make`, then copies the `libgcobol` runtime libraries the binary links against. The runtime stage has `socat`, `util-linux` (flock) and `ca-certificates`, runs as uid 10001, and keeps all state in `/data` (`relay.conf`, `relay.dat`, `relay.lock`). Copying `libgcobol` from the build stage avoids depending on the runtime package name.
 
 ### With or without the observability shim
 
@@ -12,7 +12,7 @@ Build arg `OBS` (default `1`) selects the variant:
 
 | | `OBS=1` (default) | `OBS=0` (lean) |
 |---|---|---|
-| Build | `make OBS=1 COBOL=gcobol-15 VERSION=$VERSION OBS_JOBS=2` (CMake FetchContent builds OpenTelemetry C++ and Sentry Native; cold build is slow) | `make COBOL=gcobol-15` |
+| Build | `make OBS=1 COBOL=gcobol-16 VERSION=$VERSION OBS_JOBS=2` (CMake FetchContent builds OpenTelemetry C++ and Sentry Native; cold build is slow) | `make COBOL=gcobol-16` |
 | `/app` | `relay`, `libobs.so`, `libobs_backend.so` (relay's rpath is `$ORIGIN`, so the libraries sit next to it; `libobs_backend.so` is `dlopen`ed only when telemetry is configured) | `relay` |
 | Extra runtime packages | whatever `ldd` shows the three binaries need (libcurl, libssl, libprotobuf, ...) | none |
 
@@ -81,7 +81,7 @@ Caveat: `DynamicUser` picks the uid at runtime, so a file copied in by root must
 
 | Workflow | Trigger | Purpose |
 |---|---|---|
-| `ci.yml` | push, PR | gcobol 15/16, GnuCOBOL, coverage, conformance, plus `obs` (shim build and ctest) and `obs-integration` (`make OBS=1`, `tests/integration/obs-test.sh`, `OBS=1 make test`); the two obs jobs have a 45 minute timeout and cache `build/obs/_deps` keyed on `obs/CMakeLists.txt` |
+| `ci.yml` | push, PR | gcobol 16/16, GnuCOBOL, coverage, conformance, plus `obs` (shim build and ctest) and `obs-integration` (`make OBS=1`, `tests/integration/obs-test.sh`, `OBS=1 make test`); the two obs jobs have a 45 minute timeout and cache `build/obs/_deps` keyed on `obs/CMakeLists.txt` |
 | `container.yml` | PR touching Dockerfile, docker/, src/, obs/, Makefile, compose files | Build the OBS=1 and OBS=0 images (no push), smoke-test both (the OBS=1 one against a stub collector), check the compose files parse |
 | `release.yml` | tag `v*` | Build (OBS=1), Trivy scan (fixable HIGH/CRITICAL fails), smoke test, push to GHCR (version, major.minor, latest), SBOM (SPDX), provenance attestation, keyless cosign signature, GitHub Release with binary, SBOM, `SHA256SUMS` |
 | `codeql.yml` | push, PR, weekly | `actions` language always; `c-cpp` only when C/C++ files exist (job is skipped otherwise, and `continue-on-error`). COBOL is not supported by CodeQL |

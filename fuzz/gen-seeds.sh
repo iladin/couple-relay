@@ -20,8 +20,8 @@ req() {
         [ -n "$extra" ] && printf '%s\r\n' "$extra"
         printf '\r\n'
         [ -n "$body" ] && printf '%s' "$body"
-    } > "$OUT/$name.http"
-    n=$((n+1))
+    } >"$OUT/$name.http"
+    n=$((n + 1))
 }
 call() { printf '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"%s","arguments":%s}}' "$1" "$2"; }
 
@@ -67,12 +67,12 @@ req read-bogus-box POST /mcp/$TB "$(call read_messages '{"box":"bogus"}')"
 # framing edge shapes
 req frame-lf-only POST /mcp/$TA '{"jsonrpc":"2.0","id":1,"method":"ping"}'
 sed -i 's/\r$//' "$OUT/frame-lf-only.http"
-printf 'POST /mcp/%s HTTP/1.1\r\nContent-Length: 500\r\n\r\n{"jsonrpc":"2.0","id":1,"method":"ping"}' "$TA" > "$OUT/frame-clen-lies-long.http"
-printf 'POST /mcp/%s HTTP/1.1\r\nContent-Length: 5\r\n\r\n{"jsonrpc":"2.0","id":1,"method":"ping"}' "$TA" > "$OUT/frame-clen-lies-short.http"
-printf 'POST /mcp/%s HTTP/1.1\r\nContent-Length: 99999999999\r\n\r\n{}' "$TA" > "$OUT/frame-clen-huge.http"
-printf 'POST /mcp/%s HTTP/1.1\r\nContent-Length: -5\r\n\r\n{}' "$TA" > "$OUT/frame-clen-negative.http"
-printf 'POST /mcp/%s HTTP/1.1\r\ncontent-length: 2\r\n\r\n{}' "$TA" > "$OUT/frame-clen-lowercase.http"
-printf 'POST /mcp/%s HTTP/1.1\r\nContent-Length: 40' "$TA" > "$OUT/frame-truncated-headers.http"
-printf 'POST' > "$OUT/frame-truncated-request-line.http"
-printf '\r\n\r\n' > "$OUT/frame-blank.http"
+printf 'POST /mcp/%s HTTP/1.1\r\nContent-Length: 500\r\n\r\n{"jsonrpc":"2.0","id":1,"method":"ping"}' "$TA" >"$OUT/frame-clen-lies-long.http"
+printf 'POST /mcp/%s HTTP/1.1\r\nContent-Length: 5\r\n\r\n{"jsonrpc":"2.0","id":1,"method":"ping"}' "$TA" >"$OUT/frame-clen-lies-short.http"
+printf 'POST /mcp/%s HTTP/1.1\r\nContent-Length: 99999999999\r\n\r\n{}' "$TA" >"$OUT/frame-clen-huge.http"
+printf 'POST /mcp/%s HTTP/1.1\r\nContent-Length: -5\r\n\r\n{}' "$TA" >"$OUT/frame-clen-negative.http"
+printf 'POST /mcp/%s HTTP/1.1\r\ncontent-length: 2\r\n\r\n{}' "$TA" >"$OUT/frame-clen-lowercase.http"
+printf 'POST /mcp/%s HTTP/1.1\r\nContent-Length: 40' "$TA" >"$OUT/frame-truncated-headers.http"
+printf 'POST' >"$OUT/frame-truncated-request-line.http"
+printf '\r\n\r\n' >"$OUT/frame-blank.http"
 echo "generated $(ls "$OUT" | wc -l) seeds in $OUT"

@@ -35,7 +35,7 @@ SRC   := src/relay.cbl $(SUBS) $(OBS_IMPL)
 
 # ---- version stamping: one source of truth (scripts/version.sh) ------------
 # make VERSION=1.2.3 overrides (Docker builds have no .git).
-RELAY_VERSION := $(shell VERSION='$(VERSION)' scripts/version.sh)
+RELAY_VERSION := $(or $(strip $(shell VERSION='$(VERSION)' scripts/version.sh 2>/dev/null)),0.1.0)
 VERSION_CPY   := build/version.cpy
 CINC          := -I build
 # Rewritten only when the build configuration changes, so switching OBS=0/1 or

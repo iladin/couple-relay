@@ -1,6 +1,6 @@
 # Fuzzing and runtime-check hardening
 
-Phase 1 of `docs/MODERNIZATION.md`. Everything here was measured with gcobol 15.1.0.
+Phase 1 of `docs/MODERNIZATION.md`. Everything here was measured with gcobol 16.1.0.
 
 ## 1. What `-fcobol-exceptions` actually catches
 
@@ -61,13 +61,13 @@ gcobol -fcobol-exceptions=EC-ALL -o p p.cbl && ./p; echo $?   # abort, 134
 
 ## 2. The fuzz harness
 
-**Fuzzer: AFL++ 4.34c in GCC-plugin mode (option a), built against GCC 15.**
+**Fuzzer: AFL++ 4.34c in GCC-plugin mode (option a), built against GCC 16.**
 `afl-gcc-pass.so` is a GCC plugin that instruments GIMPLE. gcobol accepts
 `-fplugin=...` and the plugin instruments gcobol's output the same as C, so
 no QEMU mode and no dumb fuzzer are needed. The distro `afl++` package is not
 used because the plugin must match the compiler that produces the object code
 (system gcc here was 13; gcobol is 15). The workflow builds AFL++ from the
-pinned tag with `CC=gcc-15` (about 35 seconds). Link line needs
+pinned tag with `CC=gcc-16` (about 35 seconds). Link line needs
 `afl-compiler-rt.o` explicitly (`afl-gcc-fast` normally adds it).
 
 Files (all under `fuzz/`):
@@ -95,7 +95,7 @@ Local run:
 
 ```
 git clone --depth 1 --branch v4.34c https://github.com/AFLplusplus/AFLplusplus aflsrc
-make -C aflsrc source-only NO_PYTHON=1 NO_NYX=1 CC=gcc-15 CXX=g++-15 LLVM_CONFIG=/nonexistent
+make -C aflsrc source-only NO_PYTHON=1 NO_NYX=1 CC=gcc-16 CXX=g++-16 LLVM_CONFIG=/nonexistent
 fuzz/run.sh aflsrc /tmp/fuzzwork 1800
 ```
 
@@ -152,4 +152,4 @@ None.
 - The AFL++ tarball in the workflow is pinned by tag, not by SHA-256 (the
   hash could not be fetched from the build sandbox). Add one before relying on it.
 - `fuzz.yml` was not executed on GitHub. Its steps were run locally except
-  the apt package names (`gcobol-15`, `gcc-15-plugin-dev`) and the cache actions.
+  the apt package names (`gcobol-16`, `gcc-16-plugin-dev`) and the cache actions.

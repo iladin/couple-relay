@@ -6,7 +6,7 @@
        WORKING-STORAGE SECTION.
        01 TP        PIC X(55) VALUE
           "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01".
-       01 TP-LEN    BINARY-LONG VALUE 55.
+       01 TP-LEN    PIC S9(9) COMP-5 VALUE 55.
        01 K-METHOD  PIC X(11) VALUE Z"mcp.method".
        01 V-METHOD  PIC X(10) VALUE "tools/call".
        01 K-CALLER  PIC X(13) VALUE Z"relay.caller".
@@ -16,10 +16,10 @@
        01 K-STATUS  PIC X(26) VALUE Z"http.response.status_code".
        01 K-RECS    PIC X(19) VALUE Z"relay.result_count".
        01 SPAN-NAME PIC X(17) VALUE Z"relay.store.scan".
-       01 N-LEN     BINARY-LONG.
-       01 STATUS-V  BINARY-LONG-LONG VALUE 200.
-       01 RECS-V    BINARY-LONG-LONG VALUE 3.
-       01 ZERO-I    BINARY-LONG VALUE 0.
+       01 N-LEN     PIC S9(9) COMP-5.
+       01 STATUS-V  PIC S9(18) COMP-5 VALUE 200.
+       01 RECS-V    PIC S9(18) COMP-5 VALUE 3.
+       01 ZERO-I    PIC S9(9) COMP-5 VALUE 0.
        PROCEDURE DIVISION.
            CALL "obs_init"
            CALL "obs_request_begin" USING BY REFERENCE TP

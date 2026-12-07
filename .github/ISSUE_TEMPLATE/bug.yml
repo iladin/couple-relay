@@ -24,4 +24,4 @@ body:
     id: env
     attributes:
       label: Environment
-      description: Compiler and version (for example gcobol 15.1 or GnuCOBOL 3.2), OS, how you run it (socat, systemd).
+      description: Compiler and version (for example gcobol 16 or GnuCOBOL 3.2), OS, how you run it (socat, systemd).

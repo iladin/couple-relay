@@ -14,7 +14,7 @@ ARG OBS=1
 ARG VERSION=dev
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update -qq \
- && apt-get install -y -qq --no-install-recommends gcobol gcobol-15 make ca-certificates \
+ && apt-get install -y -qq --no-install-recommends gcobol-16 make ca-certificates \
  && if [ "$OBS" = 1 ]; then \
       apt-get install -y -qq --no-install-recommends cmake g++ git pkg-config \
         libcurl4-openssl-dev libssl-dev libprotobuf-dev protobuf-compiler; \
@@ -22,13 +22,14 @@ RUN apt-get update -qq \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY Makefile ./
+COPY scripts/version.sh ./scripts/
 COPY src/ ./src/
 COPY obs/ ./obs/
 # The build context has no .git (docs/PACKAGING.md), so VERSION is passed in.
 # OBS_JOBS=2 keeps the OpenTelemetry/Sentry compile within a small builder's memory.
 # hadolint ignore=DL4006
-RUN if [ "$OBS" = 1 ]; then make OBS=1 COBOL=gcobol-15 VERSION="$VERSION" OBS_JOBS=2; \
-    else make COBOL=gcobol-15; fi \
+RUN if [ "$OBS" = 1 ]; then make OBS=1 COBOL=gcobol-16 VERSION="$VERSION" OBS_JOBS=2; \
+    else make COBOL=gcobol-16 VERSION="$VERSION"; fi \
  && mkdir -p /out/lib /out/app \
  # Collect the gcobol runtime libraries the binary links against. Copying them
  # from the build stage avoids guessing the runtime package name (libgcobol1?).

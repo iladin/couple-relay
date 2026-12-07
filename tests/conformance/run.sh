@@ -25,9 +25,15 @@ DEFAULT_SCENARIOS="server-initialize ping tools-list server-sse-polling dns-rebi
 SCENARIOS="${SCENARIOS:-$DEFAULT_SCENARIOS}"
 
 for tool in socat flock curl jq npx; do
-    command -v "$tool" >/dev/null || { echo "missing dependency: $tool"; exit 2; }
+    command -v "$tool" >/dev/null || {
+        echo "missing dependency: $tool"
+        exit 2
+    }
 done
-[ -x "$RELAY_BIN" ] || { echo "relay binary not found: $RELAY_BIN (run make first)"; exit 2; }
+[ -x "$RELAY_BIN" ] || {
+    echo "relay binary not found: $RELAY_BIN (run make first)"
+    exit 2
+}
 
 cleanup() {
     [ -n "$SOCAT_PID" ] && kill "$SOCAT_PID" 2>/dev/null
@@ -38,17 +44,23 @@ trap cleanup EXIT
 
 mkdir -p "$WORK"
 cp "$RELAY_BIN" "$WORK/relay"
-printf 'daniel %s\nwife %s\nallow-host localhost\nallow-host 127.0.0.1\n' "$TA" "$TB" > "$WORK/relay.conf"
-PORT=$(( 20000 + RANDOM % 20000 ))
-( cd "$WORK" && exec socat -T 10 TCP-LISTEN:"$PORT",bind=127.0.0.1,reuseaddr,fork \
-      EXEC:"flock relay.lock ./relay" 2>/dev/null ) &
+printf 'daniel %s\nwife %s\nallow-host localhost\nallow-host 127.0.0.1\n' "$TA" "$TB" >"$WORK/relay.conf"
+PORT=$((20000 + RANDOM % 20000))
+(cd "$WORK" && exec socat -T 10 TCP-LISTEN:"$PORT",bind=127.0.0.1,reuseaddr,fork \
+    EXEC:"flock relay.lock ./relay" 2>/dev/null) &
 SOCAT_PID=$!
 up=0
 for _ in $(seq 50); do
-    curl -s -o /dev/null "http://127.0.0.1:$PORT/" 2>/dev/null && { up=1; break; }
+    curl -s -o /dev/null "http://127.0.0.1:$PORT/" 2>/dev/null && {
+        up=1
+        break
+    }
     sleep 0.1
 done
-[ $up = 1 ] || { echo "server did not start"; exit 2; }
+[ $up = 1 ] || {
+    echo "server did not start"
+    exit 2
+}
 URL="http://127.0.0.1:$PORT/mcp/$TA"
 
 EXPECTED_FAIL=$(grep -v '^[[:space:]]*#' "$BASELINE" 2>/dev/null | awk 'NF{print $1}')
@@ -58,19 +70,22 @@ for sc in $SCENARIOS; do
     out="$WORK/out-$sc"
     mkdir -p "$out"
     log=$(cd "$WORK" && timeout 120 npx -y "$PKG" server --url "$URL" --scenario "$sc" \
-          --output-dir "$out" 2>&1)
+        --output-dir "$out" 2>&1)
     rc=$?
     if [ $rc -eq 0 ]; then actual=pass; else actual=fail; fi
     if printf '%s\n' "$EXPECTED_FAIL" | grep -qx "$sc"; then want=fail; else want=pass; fi
     if [ "$actual" = "$want" ]; then
         printf '  ok    %-28s %s%s\n' "$sc" "$actual" "$([ "$want" = fail ] && echo ' (expected failure)')"
     else
-        unexpected=$((unexpected+1))
+        unexpected=$((unexpected + 1))
         if [ "$actual" = fail ]; then label="UNEXPECTED FAIL"; else label="UNEXPECTED PASS (remove from expected-failures.txt)"; fi
         printf '  BAD   %-28s %s\n' "$sc" "$label"
         printf '%s\n' "$log" | tail -40 | sed 's/^/        /'
     fi
 done
 echo
-if [ $unexpected -ne 0 ]; then echo "conformance: $unexpected unexpected result(s)"; exit 1; fi
+if [ $unexpected -ne 0 ]; then
+    echo "conformance: $unexpected unexpected result(s)"
+    exit 1
+fi
 echo "conformance: all scenarios matched the baseline"

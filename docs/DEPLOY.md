@@ -88,7 +88,7 @@ ChatGPT asks for confirmation before each `post_message` call, because it's a wr
 ## Other build options
 
 - `make gnucobol` builds with GnuCOBOL 3.x (`apt install gnucobol`).
-- To build gcobol from source, use https://github.com/iladin/gcobol-docker, then `make COBOL=/usr/local/gcc-15.1.0/bin/gcobol`. Make sure `relay` can find `libgcobol.so`: add `Environment=LD_LIBRARY_PATH=/usr/local/gcc-15.1.0/lib64` to the systemd unit, or link with `-Wl,-rpath,/usr/local/gcc-15.1.0/lib64`.
+- To build gcobol from source, use https://github.com/iladin/gcobol-docker, then `make COBOL=/usr/local/gcc-16.1.0/bin/gcobol`. Make sure `relay` can find `libgcobol.so`: add `Environment=LD_LIBRARY_PATH=/usr/local/gcc-16.1.0/lib64` to the systemd unit, or link with `-Wl,-rpath,/usr/local/gcc-16.1.0/lib64`.
 
 ## Docker
 
@@ -102,3 +102,7 @@ docker compose -f deploy/compose.yaml --profile tunnel up -d    # plus cloudflar
 ```
 
 The container refuses to start if a token is shorter than 24 characters or still the placeholder. Back up the `relay-data` volume. See [PACKAGING.md](PACKAGING.md) for details, signing and the systemd socket-activation alternative.
+
+## One-command Docker setup
+
+`scripts/setup-deploy.sh --host relay.example.com --tunnel-token "$TUNNEL_TOKEN"` writes `deploy/.env` (gitignored, mode 600) with two fresh tokens, `RELAY_ALLOW_HOSTS` set to your public hostname, and the tunnel token. It prints the two connector URLs once. In the Cloudflare dashboard, point the tunnel's public hostname at `http://relay:8787`, then run `docker compose -f deploy/compose.yaml --profile tunnel up -d`. `deploy/.env.example` documents every variable, including the optional `SENTRY_DSN`.
