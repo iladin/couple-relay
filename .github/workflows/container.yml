@@ -51,6 +51,11 @@ jobs:
           name: source
       - name: Unpack source
         run: tar -xzf source.tgz && rm source.tgz
+      - name: Version
+        run: |
+          if [ "${{ github.event_name }}" = pull_request ]; then v="pr-${{ github.event.number }}"
+          else v="$(jq -r '.["."]' .release-please-manifest.json)-${GITHUB_SHA:0:7}"; fi
+          echo "RELAY_VERSION=$v" >> "$GITHUB_ENV"
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - name: Build image with the obs shim (OBS=1, the default; no push)
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
@@ -60,7 +65,7 @@ jobs:
           push: false
           tags: couple-relay:pr
           build-args: |
-            VERSION=pr-${{ github.event.number }}
+            VERSION=${{ env.RELAY_VERSION }}
             REVISION=${{ github.sha }}
             OBS=1
           cache-from: type=gha,scope=obs
@@ -69,6 +74,20 @@ jobs:
         run: OBS_EXPECT=1 docker/smoke.sh couple-relay:pr
       - name: Traceway end to end (compose overlay, real Traceway)
         run: tests/integration/traceway-smoke.sh couple-relay:pr
+      - name: Homelab install bundle (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          docker tag couple-relay:pr "couple-relay:$RELAY_VERSION"
+          docker save "couple-relay:$RELAY_VERSION" | gzip -1 > couple-relay-image.tar.gz
+          printf '%s\n' "$RELAY_VERSION" > couple-relay-image.version
+          scripts/make-homelab-bundle.sh couple-relay-image.tar.gz couple-relay-image.version couple-relay-homelab
+          rm -f couple-relay-image.tar.gz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: couple-relay-homelab
+          path: couple-relay-homelab/
+          retention-days: 7
       - name: Build lean image (OBS=0; no push)
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
@@ -77,7 +96,7 @@ jobs:
           push: false
           tags: couple-relay:pr-lean
           build-args: |
-            VERSION=pr-${{ github.event.number }}
+            VERSION=${{ env.RELAY_VERSION }}
             REVISION=${{ github.sha }}
             OBS=0
           cache-from: type=gha,scope=lean
