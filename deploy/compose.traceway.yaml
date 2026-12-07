@@ -41,7 +41,8 @@ services:
       # Applied only on the first start (empty database); see docs/OBSERVABILITY.md.
       - ./traceway/bootstrap.yaml:/etc/traceway/bootstrap.yaml:ro
     ports:
-      - "127.0.0.1:${TRACEWAY_PORT:-8080}:80"
+      # TRACEWAY_BIND=0.0.0.0 opens the UI to your LAN (the homelab installer does this).
+      - "${TRACEWAY_BIND:-127.0.0.1}:${TRACEWAY_PORT:-8080}:80"
     mem_limit: 1g
     cap_drop: [ALL]
     # Traceway runs as root but without DAC_OVERRIDE, so it can read the mode-600

@@ -106,3 +106,26 @@ The container refuses to start if a token is shorter than 24 characters or still
 ## One-command Docker setup
 
 `scripts/setup-deploy.sh --host relay.example.com --tunnel-token "$TUNNEL_TOKEN"` writes `deploy/.env` (gitignored, mode 600) with two fresh tokens, `RELAY_ALLOW_HOSTS` set to your public hostname, and the tunnel token. It prints the two connector URLs once. In the Cloudflare dashboard, point the tunnel's public hostname at `http://relay:8787`, then run `docker compose -f deploy/compose.yaml --profile tunnel up -d`. `deploy/.env.example` documents every variable, including the optional `SENTRY_DSN`.
+
+## Homelab install (offline bundle)
+
+For a Docker host that should not compile OpenTelemetry itself (a small homelab box):
+
+1. Run the `container` workflow by hand (Actions → container → Run workflow). It
+   builds the telemetry image, runs the smoke tests, and uploads the
+   `couple-relay-image` artifact.
+2. `scripts/make-homelab-bundle.sh couple-relay-image.tar.gz couple-relay-image.version out/`
+   packs that image, the source tree and `install.sh` into `out/`.
+3. Copy `out/` to the Docker host and run `bash install.sh` there as root or a member
+   of the docker group.
+
+`install.sh` unpacks everything to `/opt/couple-relay` and loads the image. On the
+first run it asks for:
+- the public hostname
+- the Cloudflare Tunnel token (leave it empty for LAN only)
+- the Traceway email and password
+
+It then starts the relay, Traceway, and the tunnel when a token is set, checks
+`/healthz`, and prints the two connector URLs and the Traceway address. Re-running it
+with a newer bundle upgrades in place and keeps `deploy/.env` and the Traceway
+bootstrap file, so tokens do not change.
