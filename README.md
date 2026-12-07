@@ -28,7 +28,7 @@ ChatGPT ──┐                                                    ┌── C
 - **Compatible with current clients.** It speaks MCP protocol versions 2024-11-05 through 2025-11-25 over Streamable HTTP in stateless JSON mode, which is what Claude and ChatGPT remote connectors expect. It passes the official [MCP conformance suite](tests/conformance/README.md).
 - **Safe to put on the internet.** `allow-host` and `allow-origin` lines in `relay.conf` restrict the `Host` and `Origin` headers (DNS-rebinding protection); anything else gets `403`.
 - **Health endpoint.** `GET /healthz` returns `{"status":"ok","version":"..."}`, or `503` with `config` or `storage` as the reason. The version is stamped at build time from one source (`scripts/version.sh`) and matches `serverInfo.version`.
-- **Optional observability, off by default.** Set `OTEL_EXPORTER_OTLP_ENDPOINT` for OpenTelemetry traces and `SENTRY_DSN` for error tracking. Only an allow-list of attributes is ever sent: never message text, tokens or the URL path. Request overhead is about 1 ms with it off and about 11 ms (p95) with it on. See [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md).
+- **Optional observability, off by default.** Set `OTEL_EXPORTER_OTLP_ENDPOINT` for OpenTelemetry traces and `SENTRY_DSN` for error tracking. Only an allow-list of attributes is ever sent: never message text, tokens or the URL path. A ready-made [Traceway](docs/OBSERVABILITY.md#self-hosted-backend-traceway) overlay gives you both in one self-hosted container. Request overhead is about 1 ms with it off and about 11 ms (p95) with it on. See [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md).
 
 ## Quick start
 
@@ -49,6 +49,8 @@ To build with GnuCOBOL 3.x instead, run `make gnucobol`. To build with a specifi
 scripts/setup-deploy.sh --host relay.example.com --tunnel-token "$TUNNEL_TOKEN"   # writes deploy/.env (gitignored)
 docker compose -f deploy/compose.yaml --profile tunnel up -d                        # relay + Cloudflare Tunnel
 docker compose -f deploy/compose.yaml -f deploy/compose.observability.yaml up -d    # optional: collector + Grafana
+scripts/setup-traceway.sh --email you@example.com                                   # optional: Traceway for traces + errors
+docker compose -f deploy/compose.yaml -f deploy/compose.traceway.yaml up -d
 ```
 
 The image runs read-only as a non-root user. `OBS=0` builds a lean image without the telemetry library. Details: [docs/PACKAGING.md](docs/PACKAGING.md). For systemd, a Cloudflare Tunnel, and connecting Claude and ChatGPT, see [docs/DEPLOY.md](docs/DEPLOY.md).

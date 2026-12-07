@@ -1,0 +1,53 @@
+# Traceway overlay: traces and grouped errors in one self-hosted service.
+#
+#   scripts/setup-traceway.sh --email you@example.com      # once: bootstrap file + tokens
+#   docker compose -f deploy/compose.yaml -f deploy/compose.traceway.yaml up -d
+#   open http://127.0.0.1:${TRACEWAY_PORT:-8080}             # sign in with that email
+#
+# The relay's telemetry library turns every obs_error into an OpenTelemetry
+# "exception" span event, and Traceway groups those into issues, so no SENTRY_DSN
+# is needed. Only allow-listed attributes leave the relay (docs/OBSERVABILITY.md).
+#
+# Traceway on another host (e.g. a homelab box): set TRACEWAY_URL in deploy/.env to
+# its base URL and start only the relay:
+#   docker compose -f deploy/compose.yaml -f deploy/compose.traceway.yaml up -d relay
+#
+# Needs in deploy/.env (setup-traceway.sh writes them): TRACEWAY_TOKEN (the project
+# token in deploy/traceway/bootstrap.yaml) and TRACEWAY_JWT_SECRET (32+ chars).
+
+services:
+  relay:
+    environment:
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${TRACEWAY_URL:-http://traceway:80}/api/otel/v1/traces
+      OTEL_EXPORTER_OTLP_HEADERS: Authorization=Bearer ${TRACEWAY_TOKEN:?run scripts/setup-traceway.sh or set TRACEWAY_TOKEN in deploy/.env}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-couple-relay}
+      # Telemetry never blocks a response: a down Traceway costs at most this long.
+      OBS_EXPORT_TIMEOUT_MS: ${OBS_EXPORT_TIMEOUT_MS:-200}
+    # No depends_on: the relay must keep serving when Traceway is down.
+
+  traceway:
+    # Single container, embedded SQLite. Pinned; Dependabot's docker-compose
+    # ecosystem proposes upgrades. Read the release notes before taking one.
+    image: ghcr.io/tracewayapp/traceway:v2.1.4-sqlite
+    environment:
+      JWT_SECRET: ${TRACEWAY_JWT_SECRET:?run scripts/setup-traceway.sh or set TRACEWAY_JWT_SECRET in deploy/.env}
+      BOOTSTRAP_FILE: /etc/traceway/bootstrap.yaml
+      APP_BASE_URL: ${TRACEWAY_PUBLIC_URL:-http://127.0.0.1:8080}
+      # Small host: cap the SQLite page cache (Traceway's guidance: container MB / 32).
+      SQLITE_CACHE_SIZE_MB: ${TRACEWAY_SQLITE_CACHE_MB:-32}
+      SQLITE_RETENTION_DAYS: ${TRACEWAY_RETENTION_DAYS:-30}
+    volumes:
+      - traceway-data:/data
+      # Applied only on the first start (empty database); see docs/OBSERVABILITY.md.
+      - ./traceway/bootstrap.yaml:/etc/traceway/bootstrap.yaml:ro
+    ports:
+      - "127.0.0.1:${TRACEWAY_PORT:-8080}:80"
+    mem_limit: 1g
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  traceway-data:

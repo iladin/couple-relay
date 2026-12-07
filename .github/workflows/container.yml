@@ -12,6 +12,8 @@ on:
       - scripts/pin-actions.sh
       - deploy/compose*.yaml
       - deploy/otel-collector.yaml
+      - scripts/setup-traceway.sh
+      - tests/integration/traceway-smoke.sh
       - .github/workflows/container.yml
   workflow_dispatch:
 
@@ -65,6 +67,8 @@ jobs:
           cache-to: type=gha,mode=max,scope=obs
       - name: Smoke test (obs image, with stub OTLP collector)
         run: OBS_EXPECT=1 docker/smoke.sh couple-relay:pr
+      - name: Traceway end to end (compose overlay, real Traceway)
+        run: tests/integration/traceway-smoke.sh couple-relay:pr
       - name: Build lean image (OBS=0; no push)
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
@@ -89,3 +93,5 @@ jobs:
           printf 'RELAY_NAME_A=a\nRELAY_TOKEN_A=x\nRELAY_NAME_B=b\nRELAY_TOKEN_B=y\n' > deploy/.env
           docker compose -f deploy/compose.yaml config -q
           docker compose -f deploy/compose.yaml -f deploy/compose.observability.yaml config -q
+          printf 'TRACEWAY_TOKEN=x\nTRACEWAY_JWT_SECRET=y\n' >> deploy/.env
+          docker compose -f deploy/compose.yaml -f deploy/compose.traceway.yaml config -q
