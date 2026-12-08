@@ -8,7 +8,7 @@
 # First run asks for: the public hostname (e.g. relay.example.com), the Cloudflare
 # Tunnel token (optional: leave empty for LAN-only), and the Traceway sign-in email
 # and password. Non-interactive: set RELAY_HOST, TUNNEL_TOKEN, TRACEWAY_EMAIL and
-# TRACEWAY_PASSWORD (and optionally RELAY_NAME_A / RELAY_NAME_B) in the environment. Later runs keep deploy/.env and the Traceway
+# TRACEWAY_PASSWORD (and optionally RELAY_NAME_A / RELAY_NAME_B / RELAY_BIND) in the environment. Later runs keep deploy/.env and the Traceway
 # bootstrap file (so tokens do not rotate) and only swap in the new image and files.
 set -euo pipefail
 BUNDLE="$(cd "$(dirname "$0")" && pwd)"
@@ -64,6 +64,13 @@ chmod 600 "$ENVF"
 setkv RELAY_IMAGE couple-relay
 setkv RELAY_VERSION "$VERSION"
 grep -q '^TRACEWAY_BIND=' "$ENVF" || setkv TRACEWAY_BIND 0.0.0.0
+# RELAY_BIND: publish the relay on this host address (e.g. the LAN IP when Tailscale
+# Funnel or a proxy on another machine forwards to it). Default 127.0.0.1.
+[ -z "${RELAY_BIND:-}" ] || setkv RELAY_BIND "$RELAY_BIND"
+HB=$(sed -n 's/^RELAY_BIND=//p' "$ENVF")
+case "$HB" in "" | 0.0.0.0) HB=127.0.0.1 ;; esac
+HP=$(sed -n 's/^RELAY_PORT=//p' "$ENVF")
+HP=${HP:-8787}
 
 if [ ! -f deploy/traceway/bootstrap.yaml ]; then
     say "Traceway owner account (first run)"
@@ -82,7 +89,7 @@ docker compose --project-directory deploy "${FILES[@]}" "${PROFILE[@]}" up -d --
 say "health"
 ok=""
 for _ in $(seq 1 30); do
-    if curl -fsS -m 3 -H 'Host: localhost' http://127.0.0.1:8787/healthz 2>/dev/null; then
+    if curl -fsS -m 3 -H 'Host: localhost' http://$HB:$HP/healthz 2>/dev/null; then
         ok=1
         break
     fi
@@ -105,8 +112,12 @@ echo "Connector URLs (secret; add each in that person's Claude / ChatGPT as a cu
 echo "  $NA: https://$HOST/mcp/$TA"
 echo "  $NB: https://$HOST/mcp/$TB"
 echo "Traceway UI: http://${LAN:-<this-host>}:$(sed -n 's/^TRACEWAY_PORT=//p' "$ENVF" | grep . || echo 8080)"
-if [ ${#PROFILE[@]} -eq 0 ]; then
+if [ ${#PROFILE[@]} -eq 0 ] && [ "$HB" != 127.0.0.1 ]; then
+    echo "No Cloudflare tunnel: point your public HTTPS proxy at http://$HB:$HP, e.g. on the"
+    echo "Tailscale node that owns $HOST:  tailscale funnel --bg http://$HB:$HP"
+elif [ ${#PROFILE[@]} -eq 0 ]; then
     echo "No tunnel token yet: the public URL will not work until you add TUNNEL_TOKEN=... to"
-    echo "$DEST/$ENVF and re-run this script. In Cloudflare, point the tunnel's public hostname"
-    echo "$HOST at http://relay:8787."
+    echo "$DEST/$ENVF and re-run this script, or set RELAY_BIND to a LAN address and"
+    echo "point a proxy (e.g. Tailscale Funnel) at it. For Cloudflare, point the tunnel's"
+    echo "public hostname $HOST at http://relay:8787."
 fi

@@ -22,7 +22,9 @@ services:
     volumes:
       - relay-data:/data
     ports:
-      - "127.0.0.1:8787:8787"
+      # RELAY_BIND: host address to publish on. Keep 127.0.0.1 behind a local tunnel;
+      # use the LAN address when a proxy on another machine (e.g. Tailscale Funnel) forwards here.
+      - "${RELAY_BIND:-127.0.0.1}:${RELAY_PORT:-8787}:8787"
     read_only: true
     tmpfs:
       - /tmp

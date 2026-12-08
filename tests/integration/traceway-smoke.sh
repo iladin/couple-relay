@@ -56,8 +56,8 @@ PASS=$(openssl rand -hex 12)
 } >"$WORK/deploy/.env"
 (cd "$WORK" && TRACEWAY_PASSWORD="$PASS" scripts/setup-traceway.sh --email "$EMAIL" >/dev/null)
 TW_TOKEN=$(sed -n 's/^TRACEWAY_TOKEN=//p' "$WORK/deploy/.env")
-# compose.yaml publishes the relay on 8787; move it so a local relay is not disturbed.
-sed -i "s/127.0.0.1:8787:8787/127.0.0.1:$RELAY_PORT:8787/" "$WORK/deploy/compose.yaml"
+# Publish on a different host port so a local relay is not disturbed.
+echo "RELAY_PORT=$RELAY_PORT" >>"$WORK/deploy/.env"
 export RELAY_IMAGE="${IMAGE%:*}" RELAY_VERSION="${IMAGE##*:}" TRACEWAY_PORT="$TW_PORT"
 
 echo "== compose config"
