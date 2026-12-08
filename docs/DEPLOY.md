@@ -129,3 +129,19 @@ It then starts the relay, Traceway, and the tunnel when a token is set, checks
 `/healthz`, and prints the two connector URLs and the Traceway address. Re-running it
 with a newer bundle upgrades in place and keeps `deploy/.env` and the Traceway
 bootstrap file, so tokens do not change.
+
+### Public URL with Tailscale Funnel (no domain, no open ports)
+
+If the Docker host is on a tailnet, or another machine on the LAN is, Funnel gives a
+public `https://<node>.<tailnet>.ts.net` with a valid certificate.
+
+1. In the Tailscale admin console:
+   - Under DNS, turn on HTTPS Certificates.
+   - Allow Funnel in Access controls: `"nodeAttrs":[{"target":["autogroup:member"],"attr":["funnel"]}]`.
+2. Install with the relay published on the Docker host's LAN address, so the Funnel node can reach it:
+   `RELAY_HOST=<node>.<tailnet>.ts.net RELAY_BIND=<docker-host-lan-ip> TUNNEL_TOKEN= bash install.sh`
+3. On the Funnel node, run `tailscale funnel --bg http://<docker-host-lan-ip>:8787`.
+4. From outside your network, test: `curl -s https://<node>.<tailnet>.ts.net/healthz`.
+
+The relay checks the Host header, so `RELAY_HOST` must be the exact `ts.net` name. Funnel
+passes it through unchanged.
